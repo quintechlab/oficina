@@ -3,6 +3,8 @@
 !despliegue/movil/nginx.conf
 !movil/
 movil/test/
+# La demo (?demo) no se publica: solo sirve para probar en local
+movil/dev/
 !widget/
 widget/*
 !widget/src/
