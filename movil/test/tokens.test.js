@@ -51,7 +51,8 @@ test('ultimos4', () => {
 test('errorFormato: solo pasa un token fine-grained; un clásico o cualquier otra cosa da su error', () => {
   assert.equal(errorFormato('github_pat_11ABCDEFG0123456789_abcdef'), null)
   assert.equal(errorFormato('  github_pat_abc  '), null)
-  assert.equal(ERROR_CLASICO, 'Este es un token clásico. Creá uno fine-grained (empieza con github_pat_) con permiso de solo lectura.')
+  // Vale para los dos campos: el token personal también escribe (Issues), así que no dice «solo lectura»
+  assert.equal(ERROR_CLASICO, 'Este es un token clásico. Creá uno fine-grained (empieza con github_pat_) con los permisos de la ayuda.')
   assert.equal(errorFormato('ghp_0123456789abcdefABCDEF0123456789abcd'), ERROR_CLASICO)
   assert.equal(errorFormato('gho_abc'), ERROR_CLASICO)
   assert.equal(errorFormato('0123456789abcdef0123456789abcdef01234567'), ERROR_CLASICO)

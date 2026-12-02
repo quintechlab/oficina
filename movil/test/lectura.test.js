@@ -47,7 +47,7 @@ test('avisoLectura: la tarjeta de arriba de la lista', () => {
 test('errorToken: el error debajo del campo al probar un token', () => {
   assert.equal(errorToken({ tipo: 'tokenInvalido' }, 'equipo'), 'Este token no es válido o venció.')
   assert.equal(errorToken({ tipo: 'sinAcceso' }, 'equipo'), 'Este token no ve oficina-datos. Dale acceso de lectura a sus Issues.')
-  assert.equal(errorToken({ tipo: 'sinAcceso' }, 'horas'), 'Este token no ve tu repositorio de horas.')
+  assert.equal(errorToken({ tipo: 'sinAcceso' }, 'horas'), 'Tu token personal no ve tu repo privado avis-privado.')
   assert.equal(errorToken({ tipo: 'sinRed' }, 'equipo'), 'No hay conexión. Probá de nuevo.')
   assert.equal(errorToken({ tipo: 'error' }, 'horas'), 'No hay conexión. Probá de nuevo.')
   assert.equal(errorToken({ tipo: 'limite', hasta: AHORA + 60000 }, 'equipo'), 'GitHub pide esperar. Vuelvo a probar a las 16:11.')

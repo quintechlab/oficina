@@ -168,6 +168,72 @@ h1[tabindex="-1"]:focus { outline: none }
 .nota-h1 { margin-top: 12px; font-size: .90625rem; color: var(--crema2); text-align: center }
 .nota-final { margin-top: 14px; font: var(--tm-mono); font-stretch: 75%; color: var(--tenue); text-align: center }
 
+/* ------------------------------------------------------------------ responder desde acá (S8)
+   Las opciones son radios (o casillas) nativos, ocultos con .solo-lector: la fila entera es el rótulo
+   y la marca dibujada sigue a :checked. Nada viene elegido; solo «Enviar» manda. Deshabilitado no baja
+   la opacidad del texto (EA 3.1): lo no elegido pasa a --tenue y lo elegido queda marcado. */
+.resp-g { min-width: 0; margin: 0; padding: 0; border: 0 }
+/* La pregunta es la leyenda del grupo; flotada se comporta como un bloque común */
+.resp-g > legend { float: left; width: 100%; padding: 0 }
+.resp-g > legend + * { clear: both }
+.resp-ops { margin-bottom: 14px }
+.resp-ops li { border-top: 1px solid var(--linea) }
+.resp-op {
+  position: relative; display: flex; gap: 12px; align-items: center; min-height: 48px; margin: 0 -8px; padding: 2px 8px;
+  border-radius: 12px; font: var(--tm-op); color: var(--crema2); cursor: pointer;
+  transition: background-color var(--d-color), color var(--d-color);
+}
+.resp-m {
+  display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%;
+  border: 1.5px solid var(--linea-hover); background: var(--negro);
+  transition: border-color var(--d-color), background-color var(--d-color);
+}
+.resp-m::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #000; opacity: 0; transform: scale(.4); transition: opacity var(--d-presion), transform var(--d-color) var(--ease) }
+/* Selección múltiple: casilla con tilde */
+input[type="checkbox"] + .resp-m { border-radius: 7px }
+input[type="checkbox"] + .resp-m::after { width: 10px; height: 5px; margin-top: -2px; border-radius: 0; background: none; border-left: 2px solid #000; border-bottom: 2px solid #000; transform: rotate(-45deg) scale(.4) }
+.resp-op:has(input:checked) { background: rgba(242, 182, 50, .08); color: var(--crema) }
+.resp-op input:checked + .resp-m { border-color: var(--ambar); background: var(--ambar) }
+.resp-op input:checked + .resp-m::after { opacity: 1; transform: scale(1) }
+.resp-op input[type="checkbox"]:checked + .resp-m::after { transform: rotate(-45deg) scale(1) }
+.resp-op:has(input:focus-visible) { outline: 2px solid var(--crema); outline-offset: 2px }
+.resp-op:has(input:enabled):active { background: rgba(255, 255, 255, .05) }
+@media (hover: hover) { .resp-op:has(input:enabled:not(:checked)):hover .resp-m { border-color: var(--crema2) } }
+.resp-g:disabled .resp-op { cursor: default }
+.resp-g:disabled .resp-op:not(:has(input:checked)) { color: var(--tenue) }
+.resp-g:disabled .resp-op:not(:has(input:checked)) .resp-m { border-color: var(--linea) }
+.resp-op .op-t { padding: 10px 0 }
+/* Otra respuesta: rótulo arriba y texto de 16 px (iOS no hace zoom al enfocarlo) */
+.resp-otra { display: grid; gap: 6px; margin: -4px 0 16px }
+.resp-t {
+  display: block; width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--linea);
+  background: var(--negro); color: var(--crema); font: 500 max(1rem, 16px)/1.3 var(--f);
+  transition: border-color var(--d-color), box-shadow var(--d-color);
+}
+.resp-t:focus { outline: none; border-color: var(--ambar); box-shadow: 0 0 0 1px var(--ambar) }
+.resp-g:disabled .resp-t { color: var(--crema2); border-color: var(--linea) }
+/* El pie: «Enviar», su pista y el estado del envío */
+.resp-pie { display: grid; gap: 10px }
+.resp-pista, .resp-error { font: var(--tm-mono); font-stretch: 75%; color: var(--tenue); text-align: center; text-wrap: pretty }
+.resp-error { color: var(--rojo) }
+.resp-enviar .girando { width: 16px; height: 16px; border-color: #3A3A40; border-top-color: var(--crema2) }
+.resp-ok {
+  display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 20px;
+  border-radius: var(--r-pildora); border: 1px solid rgba(143, 214, 148, .45); background: rgba(143, 214, 148, .08);
+  color: var(--verde); font: var(--tm-cta); letter-spacing: -.01em; text-align: center;
+}
+.resp-ok:focus { outline: none }
+.resp-ok.tarde { border-color: rgba(242, 182, 50, .45); background: rgba(242, 182, 50, .07); color: var(--ambar) }
+.resp-pulso { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor }
+.resp-claude { width: 100% }
+.resp-claude .fl { margin-left: 6px }
+.resp-token { justify-self: center }
+.resp-falta { margin-top: 14px; font-size: .84375rem; color: var(--crema2); text-align: center; text-wrap: pretty }
+.cons > .resp-token { display: block; margin: 2px auto 0 }
+@media (forced-colors: active) {
+  .resp-op input:checked + .resp-m { background: Highlight; border-color: Highlight }
+}
+
 /* ------------------------------------------------------------------ grupo (6.4) */
 .grupo-t { margin: 26px 4px 10px; font: var(--tm-rotulo); font-stretch: 75%; letter-spacing: .12em; text-transform: uppercase; color: var(--tenue) }
 .grupo { background: var(--s1); border: 1px solid var(--linea); border-radius: var(--rm-grupo); overflow: hidden }
@@ -351,6 +417,7 @@ h1[tabindex="-1"]:focus { outline: none }
 @keyframes vidrio { from { opacity: 0; transform: translateY(20px) scale(.94) } }
 @keyframes aparece { from { opacity: 0; transform: translateY(8px) } }
 @keyframes gira { to { transform: rotate(360deg) } }
+@keyframes pulso { 50% { opacity: .35; transform: scale(.7) } }
 @media (prefers-reduced-motion: no-preference) {
   /* La escalera (11.2 y 11.3): cada bloque 50 ms después del anterior, con tope de 8 */
   .entra { animation: entra var(--d-pantalla) var(--ease) both; animation-delay: calc(var(--base, 0ms) + var(--i, 0) * var(--d-escalon-m)) }
@@ -358,4 +425,6 @@ h1[tabindex="-1"]:focus { outline: none }
   .asienta { animation: vidrio var(--d-vidrio) var(--rebote) 300ms both }
   .aparece { animation: aparece 300ms var(--ease) both }
   .girando { animation: gira 1.1s linear infinite }
+  /* Enviada: el punto late mientras espera a la PC (S8) */
+  .resp-pulso { animation: pulso 1.6s ease-in-out infinite }
 }

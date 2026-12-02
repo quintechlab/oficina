@@ -101,6 +101,15 @@ test('consultas: solo tus sesiones, una por ítem, la que espera hace más prime
   assert.equal(lista[1].remoto, true)
 })
 
+test('consultas: cada una sabe si su sesión toma respuestas del celular (S8), leído del comentario', () => {
+  const comentarios = [comentario('ana-demo', 'Ana', [
+    ses('a1', { respondeCelular: true, preguntas: [pregunta('q1', hace(2), ['¿Uno?', '¿Dos?'])] }),
+    ses('a2', { preguntas: [pregunta('q2', hace(1), ['¿Tres?'])] }),
+  ])]
+  const lista = consultas(leerPresencia(comentarios, 'ana-demo', AHORA).mias, AHORA)
+  assert.deepEqual(lista.map(c => [c.item.pregunta, c.respondeCelular, c.sesion]), [['¿Uno?', true, 'a1'], ['¿Dos?', true, 'a1'], ['¿Tres?', false, 'a2']])
+})
+
 test('consultas: un subagente que pregunta va con su nombre', () => {
   const s = ses('a1', { agentes: [{ id: 'ag1', nombre: 'Ramiro', tarea: 'mapear', desde: hace(5), estado: 'trabajando' }], preguntas: [pregunta('q', hace(1), ['¿Sigo?'], 'ag1')] })
   const [c] = consultas([s], AHORA)

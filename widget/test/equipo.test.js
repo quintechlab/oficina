@@ -122,6 +122,28 @@ test('conserva los procesos, el último turno, si está en turno y el id de Remo
   for (const campo of ['procesos', 'ultimoTurno', 'enTurno', 'remoto']) assert.equal(campo in b, false, campo)
 })
 
+test('conserva que la sesión acepta respuestas del celular (mod v0.16) solo cuando es true, ida y vuelta', () => {
+  const comentario = envolver({
+    v: 2, usuario: 'nicoequintana', nombre: 'Quintana', ausente: false, actualizado: hace(MIN),
+    sesiones: [
+      sesion({ sesion: 's1', usuario: 'nicoequintana', respondeCelular: true }),
+      sesion({ sesion: 's2', usuario: 'nicoequintana', respondeCelular: 'si' }),
+      sesion({ sesion: 's3', usuario: 'nicoequintana', respondeCelular: false }),
+      sesion({ sesion: 's4', usuario: 'nicoequintana' }),
+    ],
+  })
+  const [a, b, c, d] = extraerComentario(comentario).sesiones
+  assert.equal(a.respondeCelular, true)
+  for (const s of [b, c, d]) assert.equal('respondeCelular' in s, false, s.sesion)
+  // Ida y vuelta: lo que se lee y se vuelve a publicar sigue diciendo lo mismo
+  const otra = extraerComentario(envolver({ v: 2, usuario: 'nicoequintana', nombre: 'Quintana', ausente: false, actualizado: hace(MIN), sesiones: [a, b] }))
+  assert.equal(otra.sesiones[0].respondeCelular, true)
+  assert.equal('respondeCelular' in otra.sesiones[1], false)
+  // El celular lee la presencia con companeros(): el campo llega hasta ahí
+  const [yo] = companeros([{ usuario: 'nicoequintana', cuerpo: comentario }], null, AHORA)
+  assert.equal(yo.sesiones.find(s => s.sesion === 's1').respondeCelular, true)
+})
+
 test('un comentario que dice ser de otra persona no cuenta: manda el autor del comentario en GitHub', () => {
   const comentario = d => envolver({ v: 2, usuario: d, nombre: 'X', ausente: false, actualizado: hace(MIN), sesiones: [sesion({ usuario: d })] })
   const lista = companeros([

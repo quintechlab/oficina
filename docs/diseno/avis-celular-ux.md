@@ -13,7 +13,7 @@
 | **Qué** | Una app web instalable (PWA) para el iPhone que muestra lo mismo que Avis en la PC, **solo para ver**: tus sesiones de Claude Code, las del compañero, las preguntas pendientes y tus horas. |
 | **Para quién** | Quintana, lejos de la PC, con el celular en la mano unos segundos. |
 | **Acción principal** | Enterarse de que Claude espera una respuesta y abrir la app de Claude para darla (Remote Control). Cuando no hay pregunta, solo mirar. |
-| **Lo que no hace** | No responde, no manda mensajes, no frena ni cierra sesiones. No hay canal hacia la PC (S2). Fuera de esta versión: tareas, hábitos, charla, proyectos, muesca, configuración del widget. |
+| **Lo que no hace** | No manda mensajes, no frena ni cierra sesiones. Desde el 02/12 sí responde las preguntas de tus sesiones, por el buzón privado `avis-privado` (S8; detalle en `docs/contexto/movil.md`): es el único canal hacia la PC. Fuera de esta versión: tareas, hábitos, charla, proyectos, muesca, configuración del widget. |
 | **Regla de oro** | Una pantalla, una cosa (S5: «se ve demasiada informacion en pantalla»). Lo que una pantalla no necesita va a la pantalla de detalle. |
 | **Vara** | `webs portfolio/brasa-noble`: dirección intencional, movimiento de autor, impecable a 375, accesible, 60 fps en un iPhone medio. |
 | **Ancho** | Solo celular. Diseño a 375 × 812 (iPhone de referencia); de 320 a 430 de ancho sin cambios de estructura (sección 12). |
@@ -60,7 +60,7 @@ App
 Prevención de errores antes de mostrarlos:
 
 - **Configurar:** el botón queda deshabilitado mientras el campo del equipo esté vacío; el token se prueba contra GitHub antes de guardarlo; un error nunca borra lo pegado; «Mostrar» deja revisar lo pegado.
-- **Responder:** las opciones de una pregunta **no son controles** (no se pueden tocar): no hay forma de creer que se respondió desde Avis. El único control es «Responder en Claude».
+- **Responder (reemplazado el 02/12, S8):** en las sesiones que publican `respondeCelular` las opciones son controles (nada viene elegido, «Otra respuesta» para texto libre) y solo «Enviar» manda; en las demás sigue siendo de solo lectura con «Responder en Claude».
 - **Olvidar los tokens:** se confirma en el mismo botón («¿Olvidar? Sí», 3 s), como «Cerrar sesión» en la PC (`docs/diseno/cerrar-sesion-ux.md`).
 - **Datos viejos:** si la lectura falla, se ven los últimos datos con la hora de la última lectura buena en rojo; nunca se borran ni se atenúan (EA 3.1: prohibido bajar la opacidad del texto).
 

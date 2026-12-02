@@ -57,7 +57,7 @@ export function avisoLectura(r) {
 /** El error debajo del campo al probar un token (7.2, punto 8). `campo`: 'equipo' u 'horas'. */
 export function errorToken(r, campo) {
   if (r.tipo === 'tokenInvalido') return 'Este token no es válido o venció.'
-  if (r.tipo === 'sinAcceso') return campo === 'horas' ? 'Este token no ve tu repositorio de horas.' : 'Este token no ve oficina-datos. Dale acceso de lectura a sus Issues.'
+  if (r.tipo === 'sinAcceso') return campo === 'horas' ? 'Tu token personal no ve tu repo privado avis-privado.' : 'Este token no ve oficina-datos. Dale acceso de lectura a sus Issues.'
   if (r.tipo === 'limite') return avisoLectura(r)
   if (r.tipo === 'sinRed' || r.tipo === 'error') return 'No hay conexión. Probá de nuevo.'
   return null

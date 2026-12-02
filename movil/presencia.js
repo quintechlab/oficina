@@ -99,7 +99,8 @@ export function enlaceResponder(remoto) {
 /**
  * Las consultas (5.2 y 6.2): una por ítem de pregunta de **tus** sesiones (S7), la que espera hace más
  * primero y los ítems de una misma llamada en su orden. Cada una con su cabecera, quién pregunta, el
- * estado («Claude te pregunta · hace 2 min» o «pregunta 1 de 2 · hace 2 min») y el enlace.
+ * estado («Claude te pregunta · hace 2 min» o «pregunta 1 de 2 · hace 2 min»), el enlace y si se
+ * puede responder desde el celular.
  */
 export function consultas(mias, ahoraMs) {
   const porSesion = new Map(mias.map(s => [s.sesion, s]))
@@ -116,6 +117,8 @@ export function consultas(mias, ahoraMs) {
       estado: total > 1 ? `pregunta ${q.indice + 1} de ${total} · ${hace}` : `${q.quien} te pregunta · ${hace}`,
       enlace: enlaceResponder(s.remoto),
       remoto: enlaceResponder(s.remoto) !== CLAUDE_CODE,
+      // La sesión toma respuestas del celular (mod v0.16, S8): la tarjeta lleva controles y «Enviar»
+      respondeCelular: s.respondeCelular === true,
     }
   })
   return lista.sort((a, b) => ms(a.desde) - ms(b.desde) || a.orden - b.orden)

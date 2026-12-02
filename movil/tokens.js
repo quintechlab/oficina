@@ -2,6 +2,8 @@
 // guarda, lee y olvida: hoy `localStorage`; la revisión de seguridad (T7) puede cambiarlo acá sin
 // tocar el resto. Nunca se loguea un token ni viaja en una URL: solo va a api.github.com (github.js).
 
+// 'horas' es el token personal (S8): lee las horas y escribe las respuestas en avis-privado. La clave
+// sigue siendo la de antes para no perder el token ya guardado en el celular.
 const CLAVES = { equipo: 'avis.movil.token.equipo', horas: 'avis.movil.token.horas' }
 
 /** El almacén por defecto, o null si el navegador no deja usarlo. */
@@ -51,8 +53,8 @@ export const ultimos4 = token => String(token ?? '').slice(-4)
 const PREFIJO_FINO = 'github_pat_'
 /** Los clásicos: `ghp_` y los de OAuth o de apps (`gho_`, `ghu_`, `ghs_`, `ghr_`), o 40 hexadecimales (formato viejo). */
 const CLASICO = /^(gh[pousr]_|[0-9a-f]{40}$)/i
-export const ERROR_CLASICO = 'Este es un token clásico. Creá uno fine-grained (empieza con github_pat_) con permiso de solo lectura.'
-export const ERROR_NO_TOKEN = 'Esto no es un token de GitHub. Creá uno fine-grained (empieza con github_pat_) con permiso de solo lectura.'
+export const ERROR_CLASICO = 'Este es un token clásico. Creá uno fine-grained (empieza con github_pat_) con los permisos de la ayuda.'
+export const ERROR_NO_TOKEN = 'Esto no es un token de GitHub. Creá uno fine-grained (empieza con github_pat_) con los permisos de la ayuda.'
 
 /** null si el token es fine-grained; si no, el error para mostrar debajo del campo. No consulta a GitHub. */
 export function errorFormato(token) {

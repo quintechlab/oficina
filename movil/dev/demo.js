@@ -2,8 +2,9 @@
 // que github.js y tokens en memoria (nunca toca localStorage). La app lo carga solo con `?demo` en la
 // URL; sin eso no hay datos falsos. Proyectos y personas inventados, sin nombres de clientes.
 //
-//   ?demo               tus sesiones (una pregunta doble, un equipo trabajando, una dormida, una fuera de un repo)
-//                       y un compañero con dos sesiones (una con su propia pregunta: no cuenta en Consultas)
+//   ?demo               tus sesiones (una pregunta doble que se responde desde acá, un equipo trabajando, una
+//                       que pregunta y no toma respuestas del celular, una fuera de un repo) y un compañero con
+//                       dos sesiones (una con su propia pregunta: no cuenta en Consultas)
 //   ?demo=vacio         sin sesiones propias y el compañero sin sesiones
 //   ?demo=solo          nadie más en la presencia
 //   ?demo=cargando      la primera lectura no termina nunca (a los 8 s, «GitHub tarda en contestar.»)
@@ -15,7 +16,11 @@
 //   ?demo=configurar    sin tokens: la pantalla de la primera vez. Solo pasa un token que empiece con
 //                       github_pat_ (ghp_… da el error de token clásico). Con «malo» da 401, con «ajeno»
 //                       no ve oficina-datos, con «sinred» falla la red; otro, entra
-//   &horas              arranca con un token de horas guardado
+//   &horas              arranca con el token personal guardado (horas y responder, S8). Sin él, la tarjeta
+//                       que se responde desde acá pide el token
+//   &responde=401|403|404|sinred   enviar una respuesta da ese error; =nunca: se envía pero la PC no la toma
+//                       (con &sintomar=8000, «Tu PC todavía no la tomó» a los 8 s en vez de 90). Si no, la
+//                       pregunta sale de la presencia unos 4 s después de enviarla. Nunca sale a la red.
 //   &cada=4000          lee cada 4 s en vez de 30 (para no esperar en Playwright)
 // Desde la consola: window.__avis.leer() fuerza una lectura.
 
@@ -31,19 +36,22 @@ function preguntaPrecios() {
     id: 'demo-q-precios', agente: null, desde: hace(2),
     items: [
       { pregunta: '¿Dónde mostramos el precio mayorista en la ficha?', multiple: false, opciones: [op('Debajo del precio de lista (Recomendada)', 'Se ve junto al otro'), op('Solo con sesión iniciada'), op('En una pestaña aparte')] },
-      { pregunta: '¿Redondeamos los precios mayoristas?', multiple: false, opciones: [op('A múltiplos de 10'), op('Sin redondeo')] },
+      { pregunta: '¿Qué sumamos a la ficha mayorista?', multiple: true, opciones: [op('Precio por bulto'), op('Stock disponible'), op('Costo de envío')] },
     ],
   }
 }
 
-function mias(variante, lectura) {
+/** Una pregunta de una sesión que no toma respuestas del celular: su tarjeta es la de solo lectura. */
+const preguntaNotas = () => ({ id: 'demo-q-notas', agente: null, desde: hace(6), items: [{ pregunta: '¿Borro la rama vieja de notas?', multiple: false, opciones: [op('Sí, ya está mergeada'), op('No, la dejo')] }] })
+
+function mias(variante, lectura, tomada = () => false) {
   if (variante === 'vacio') return []
-  const conPregunta = variante !== 'llega' || lectura > 1
+  const conPregunta = (variante !== 'llega' || lectura > 1) && !tomada('demo-q-precios')
   return [
     {
       sesion: 'demo-tienda', repo: 'demo/tienda-demo', rama: 'feat/48-precios', tarea: 48, inicio: hace(12), actualizado: hace(0),
       actividad: conPregunta ? 'esperándote' : 'editando precios.ts', ultimoTurno: hace(2), enTurno: !conPregunta,
-      remoto: 'session_01DemoTienda48',
+      remoto: 'session_01DemoTienda48', respondeCelular: true,
       ...(conPregunta ? { preguntas: [preguntaPrecios()] } : {}),
     },
     {
@@ -56,7 +64,7 @@ function mias(variante, lectura) {
       ],
       procesos: [{ id: 'bg-1', descripcion: 'npm run dev', desde: hace(38) }],
     },
-    { sesion: 'demo-notas', repo: 'demo/notas-api', rama: 'main', tarea: null, inicio: hace(180), actualizado: hace(0), actividad: 'esperándote', ultimoTurno: hace(40), enTurno: false },
+    { sesion: 'demo-notas', repo: 'demo/notas-api', rama: 'main', tarea: null, inicio: hace(180), actualizado: hace(0), actividad: 'esperándote', ultimoTurno: hace(40), enTurno: false, preguntas: [preguntaNotas()] },
     { sesion: 'demo-suelta', repo: null, rama: null, tarea: null, inicio: hace(25), actualizado: hace(0), actividad: 'editando notas.md', ultimoTurno: hace(0), enTurno: true },
   ]
 }
@@ -73,12 +81,12 @@ function delCompanero(variante) {
 }
 
 /** El cuerpo de la API de comentarios para la lectura número `lectura`. */
-function comentarios(variante, lectura) {
+function comentarios(variante, lectura, tomada) {
   const uno = (u, sesiones) => ({
     user: { login: u.login },
     body: cuerpo({ v: 2, usuario: u.login, nombre: u.nombre, ausente: false, actualizado: hace(0), sesiones: sesiones.map(s => ({ ...s, usuario: u.login, nombre: u.nombre })) }),
   })
-  const lista = [uno(YO, mias(variante, lectura))]
+  const lista = [uno(YO, mias(variante, lectura, tomada))]
   if (variante !== 'solo') lista.push(uno(COMPANERO, delCompanero(variante)))
   return lista
 }
@@ -103,7 +111,11 @@ function probar(token) {
  */
 export function crearDemo(params) {
   const variante = params.get('demo') || 'normal'
+  const responde = params.get('responde')
   let lectura = 0
+  // Las respuestas enviadas: id de la pregunta → cuándo la «toma la PC» (sale de la presencia)
+  const tomadas = new Map()
+  const tomada = id => tomadas.has(id) && Date.now() >= tomadas.get(id)
   const fuente = {
     async leerYo(token) {
       await espera(250)
@@ -128,9 +140,20 @@ export function crearDemo(params) {
       }
       if (lectura > 1 && variante === 'token') return respuesta(401)
       const version = variante === 'llega' && lectura > 1 ? 2 : 1
-      const nueva = `W/"demo-${variante}-${version}"`
+      const nueva = `W/"demo-${variante}-${version}-${[...tomadas.keys()].filter(tomada).length}"`
       if (etag === nueva) return respuesta(304, null, { etag: nueva })
-      return respuesta(200, comentarios(variante, lectura), { etag: nueva })
+      return respuesta(200, comentarios(variante, lectura, tomada), { etag: nueva })
+    },
+    /** El buzón falso (S8): nunca sale a la red; anota la pregunta y la «toma la PC» a los 4 s. */
+    async responder(token, login, cuerpo) {
+      await espera(700)
+      if (responde === 'sinred') return sinRed()
+      if (['401', '403', '404'].includes(responde)) return respuesta(Number(responde))
+      let datos = null
+      try { datos = JSON.parse(cuerpo.split('```json\n')[1].slice(0, -4)) } catch { return respuesta(422) }
+      console.info('[demo] respuesta enviada', datos)
+      tomadas.set(datos.pregunta, responde === 'nunca' ? Infinity : Date.now() + 4000)
+      return respuesta(201)
     },
   }
   const memoria = new Map()
@@ -146,5 +169,5 @@ export function crearDemo(params) {
     },
     olvidar: () => memoria.clear(),
   }
-  return { fuente, tokens, cada: Number(params.get('cada')) || null }
+  return { fuente, tokens, cada: Number(params.get('cada')) || null, sinTomar: Number(params.get('sintomar')) || null }
 }

@@ -30,23 +30,92 @@ export function filaSesion(f, { pestana, indice = 0 }) {
     + `<span class="der">${tiempo}<i class="chev" aria-hidden="true"></i></span></a>`
 }
 
-/** Una tarjeta de consulta (6.2). Las opciones no son controles; el único es «Responder en Claude». */
-export function tarjetaConsulta(c, indice = 0) {
+const MODO_VARIAS = '<p class="modo mono">Se pueden elegir varias</p>'
+const cabeceraConsulta = (c, indice) => `<div class="cons-cab">${avi(c.personaje, 'teEspera', 44, { indice })}<span><b>${escapar(c.cabecera)}</b><span class="mono">${escapar(c.estado)}</span></span></div>`
+const recomendada = e => (e.recomendada ? '<span class="recom">Recomendada</span>' : '')
+const enlaceClaude = (c, clase = 'cta') => `<a class="${clase}" href="${escapar(c.enlace)}" target="_blank" rel="noopener noreferrer">Responder en Claude <span class="fl" aria-hidden="true">↗</span></a>`
+
+/**
+ * Una tarjeta de consulta (6.2). `vista` sale de `vistaRespuesta` (respuesta.js): en 'lectura' (y sin
+ * vista) las opciones no son controles y el único es «Responder en Claude»; en 'sinToken', además,
+ * cómo sumar el token personal; en 'controles' (S8), la tarjeta para responder desde acá.
+ */
+export function tarjetaConsulta(c, indice = 0, vista = { modo: 'lectura' }) {
+  if (vista.modo === 'controles') return tarjetaRespuesta(c, indice, vista)
   const id = idDe('c', c.clave)
   const opciones = (c.item.opciones ?? []).map((o, k) => {
     const e = etiquetaOpcion(o.etiqueta)
-    const recom = e.recomendada ? '<span class="recom">Recomendada</span>' : ''
-    return `<li><span class="n" aria-hidden="true">${k + 1}</span><span class="op-t">${escapar(e.texto)}</span>${recom}</li>`
+    return `<li><span class="n" aria-hidden="true">${k + 1}</span><span class="op-t">${escapar(e.texto)}</span>${recomendada(e)}</li>`
   }).join('')
   const nota = c.remoto ? '' : '<p class="nota-h1">Abrí la app de Claude: la sesión te espera ahí.</p>'
+  const falta = vista.modo === 'sinToken'
+    ? '<p class="resp-falta">Para responder desde acá, sumá tu token personal.</p><button type="button" class="btn-txt resp-token" data-accion="agregar-horas">Agregar el token personal</button>'
+    : ''
   return `<article class="cons" aria-labelledby="${id}">`
-    + `<div class="cons-cab">${avi(c.personaje, 'teEspera', 44, { indice })}<span><b>${escapar(c.cabecera)}</b><span class="mono">${escapar(c.estado)}</span></span></div>`
+    + cabeceraConsulta(c, indice)
     + `<p class="preg" id="${id}">${escapar(c.item.pregunta)}</p>`
-    + (c.item.multiple ? '<p class="modo mono">Se pueden elegir varias</p>' : '')
+    + (c.item.multiple ? MODO_VARIAS : '')
     + `<ol class="ops" role="list">${opciones}</ol>`
-    + `<a class="cta" href="${escapar(c.enlace)}" target="_blank" rel="noopener noreferrer">Responder en Claude <span class="fl" aria-hidden="true">↗</span></a>`
+    + enlaceClaude(c)
     + nota
+    + falta
     + '</article>'
+}
+
+/**
+ * La tarjeta para responder (S8): radios (o casillas si se pueden elegir varias) sin nada elegido,
+ * «Otra respuesta» con su campo, y en el último ítem de la llamada «Enviar», el único que manda.
+ * Cada control lleva su pregunta y su ítem tal como se dibujaron (`data-pregunta`, `data-item`).
+ */
+function tarjetaRespuesta(c, indice, v) {
+  const id = idDe('c', c.clave)
+  const tipo = c.item.multiple ? 'checkbox' : 'radio'
+  const destino = `data-pregunta="${escapar(c.pregunta.id)}" data-item="${c.indice}"`
+  const control = (op, marcado, contenido) => `<li><label class="resp-op"><input type="${tipo}" class="solo-lector" name="${id}-r" id="${id}-o${op}" ${destino} data-op="${op}"${marcado ? ' checked' : ''}>`
+    + `<span class="resp-m" aria-hidden="true"></span>${contenido}</label></li>`
+  const e = v.eleccion
+  const opciones = (c.item.opciones ?? []).map((o, k) => {
+    const et = etiquetaOpcion(o.etiqueta)
+    const marcada = !e.otra && (c.item.multiple ? e.opciones.includes(k) : e.opcion === k)
+    return control(k, marcada, `<span class="op-t">${escapar(et.texto)}</span>${recomendada(et)}`)
+  }).join('')
+  const otra = control('otra', e.otra, '<span class="op-t">Otra respuesta</span>')
+  const campo = e.otra
+    ? `<div class="resp-otra"><label class="campo-r mono" for="${id}-t">Tu respuesta</label><input type="text" id="${id}-t" class="resp-t" ${destino} value="${escapar(e.texto)}" autocomplete="off" enterkeyhint="done" maxlength="2000"></div>`
+    : ''
+  return `<article class="cons resp" aria-labelledby="${id}">`
+    + cabeceraConsulta(c, indice)
+    + `<fieldset class="resp-g"${v.bloqueada ? ' disabled' : ''}>`
+    + `<legend class="preg" id="${id}">${escapar(c.item.pregunta)}</legend>`
+    + (c.item.multiple ? MODO_VARIAS : '')
+    + `<ul class="resp-ops" role="list">${opciones}${otra}</ul>${campo}</fieldset>`
+    + `<div class="resp-pie">${pieRespuesta(c, v)}</div>`
+    + '</article>'
+}
+
+/**
+ * El pie de la tarjeta para responder. En el último ítem: «Enviar» (deshabilitado hasta que la llamada
+ * tiene todas sus respuestas) o el estado del envío; en los otros, adónde está «Enviar».
+ */
+export function pieRespuesta(c, v) {
+  const id = idDe('c', c.clave)
+  const texto = (clase, t, extra = '') => `<p class="${clase}" id="${id}-p"${t ? '' : ' hidden'}${extra}>${escapar(t)}</p>`
+  if (!v.ultima) return texto('resp-pista mono', v.envio ? v.texto : `Se envía con la pregunta ${v.total} de ${v.total}.`)
+  if (v.envio === 'esperando') return `<p class="resp-ok" tabindex="-1" data-foco><i class="resp-pulso" aria-hidden="true"></i>${escapar(v.texto)}</p>`
+  if (v.envio === 'sinTomar') {
+    return `<p class="resp-ok tarde" tabindex="-1" data-foco><i class="resp-pulso" aria-hidden="true"></i>${escapar(v.texto)}</p>`
+      + '<p class="resp-pista mono">Se toma cuando tu PC vuelva a mirar el buzón. Si está apagada, respondé en Claude.</p>'
+      + enlaceClaude(c, 'btn-sec resp-claude')
+  }
+  const enviar = (deshabilitado, contenido) => `<button type="button" id="${id}-enviar" class="cta resp-enviar" data-accion="enviar-respuesta" data-pregunta="${escapar(c.pregunta.id)}" data-item="${c.indice}" aria-describedby="${id}-p" aria-disabled="${deshabilitado}">${contenido}</button>`
+  if (v.envio === 'enviando') return enviar(true, `<i class="girando" aria-hidden="true"></i>${escapar(v.texto)}`) + texto('resp-pista mono', '')
+  if (v.envio === 'error') {
+    const token = ['tokenInvalido', 'sinPermiso', 'noExiste'].includes(v.error)
+      ? '<button type="button" class="btn-txt resp-token" data-accion="agregar-horas">Cambiar el token personal</button>'
+      : ''
+    return enviar(!v.listo, 'Enviar') + texto('resp-error mono', v.texto) + token
+  }
+  return enviar(!v.listo, 'Enviar') + texto('resp-pista mono', v.pista)
 }
 
 /** Un grupo con rótulo (6.4): `h2` y la lista. */
@@ -129,7 +198,7 @@ export function pantallaHoras(conToken) {
   const figura = aviSolo(PERSONAJE_BASE, 'esperando', 96, 'Avis')
   return cabecera('Horas') + (conToken
     ? estado({ figura, principal: 'Tus horas viven en tu repositorio privado.' })
-    : estado({ figura, principal: 'Tus horas viven en tu repositorio privado.', secundario: 'Sumá su token para verlas acá.', boton: { texto: 'Agregar el token', accion: 'agregar-horas' } }))
+    : estado({ figura, principal: 'Tus horas viven en tu repositorio privado.', secundario: 'Sumá tu token personal para verlas acá.', boton: { texto: 'Agregar el token', accion: 'agregar-horas' } }))
 }
 
 /** El ícono de compartir del iPhone, en 16 px (7.2, punto 10). */
@@ -150,17 +219,18 @@ export function campoToken(tipo, { rotulo, ayuda }) {
 }
 
 export const AYUDA_EQUIPO = 'Fine-grained · solo oficina-datos · Issues: lectura. Ponele vencimiento de 30 a 90 días.'
-export const AYUDA_HORAS = 'Fine-grained · tu repositorio privado de horas · Contenido: lectura. Ponele vencimiento de 30 a 90 días.'
+/** El token personal (S8): lee tus horas y manda tus respuestas al buzón de avis-privado. */
+export const AYUDA_PERSONAL = 'Fine-grained · dueño: tu cuenta personal · solo avis-privado · Contenido: lectura · Issues: lectura y escritura. Ponele vencimiento de 30 a 90 días.'
 
 /** Configurar, la primera vez (7.2). `instalada`: la app corre desde el inicio del iPhone. */
 export function pantallaConfigurar(instalada) {
   const inicio = instalada ? '' : `<p class="agregar rv">${ICONO_COMPARTIR}<span>Para tenerla como app: Compartir › Agregar a inicio.</span></p>`
   return `${inicio}<div class="conf-avi rv">${aviSolo(PERSONAJE_BASE, 'esperando', 64, 'Avis')}</div>`
     + '<h1 class="conf-h rv">Conectá Avis</h1>'
-    + '<p class="conf-p rv">Avis lee la presencia del equipo en GitHub. Pegá un token de solo lectura: queda guardado en este celular.</p>'
+    + '<p class="conf-p rv">Avis lee la presencia del equipo en GitHub con el token del equipo, de solo lectura. El personal es opcional: lee tus horas y manda tus respuestas. Quedan guardados en este celular.</p>'
     + '<form class="conf-f rv" novalidate>'
     + campoToken('equipo', { rotulo: 'Token del equipo', ayuda: AYUDA_EQUIPO })
-    + campoToken('horas', { rotulo: 'Token de tus horas · opcional', ayuda: AYUDA_HORAS })
+    + campoToken('horas', { rotulo: 'Token personal · opcional', ayuda: AYUDA_PERSONAL })
     + '<button type="submit" class="cta guardar" aria-disabled="true">Guardar y ver</button>'
     + '</form>'
 }
@@ -172,7 +242,7 @@ export function pantallaConfigurar(instalada) {
 export function pantallaAjustes(tokens, editando) {
   const fila = (tipo, nombre) => {
     if (editando === tipo) {
-      return `<li class="editando">${campoToken(tipo, { rotulo: `Token ${tipo === 'equipo' ? 'del equipo' : 'de tus horas'}`, ayuda: tipo === 'equipo' ? AYUDA_EQUIPO : AYUDA_HORAS })}`
+      return `<li class="editando">${campoToken(tipo, { rotulo: tipo === 'equipo' ? 'Token del equipo' : 'Token personal', ayuda: tipo === 'equipo' ? AYUDA_EQUIPO : AYUDA_PERSONAL })}`
         + `<div class="acciones"><button type="button" class="btn-sec" data-accion="cancelar">Cancelar</button><button type="button" class="cta-chica" data-accion="guardar-${tipo}">Guardar</button></div></li>`
     }
     const valor = tokens[tipo] ? `guardado · termina en ${escapar(tokens[tipo])}` : 'sin token'
@@ -181,7 +251,7 @@ export function pantallaAjustes(tokens, editando) {
   }
   return '<a class="atras rv" href="#/sesiones" data-volver>Tus sesiones</a>'
     + '<div class="tit rv"><h1 tabindex="-1">Ajustes</h1></div>'
-    + grupo('Tokens', fila('equipo', 'Equipo') + fila('horas', 'Horas'))
+    + grupo('Tokens', fila('equipo', 'Equipo') + fila('horas', 'Personal'))
     + '<button type="button" class="btn-sec olvidar rv" data-accion="olvidar">Olvidar los dos tokens</button>'
-    + '<p class="pie mono rv">Avis solo lee. Para responder o escribirle a una sesión, usá Remote Control en la app de Claude.</p>'
+    + '<p class="pie mono rv">Avis responde las preguntas de tus sesiones con tu token personal. Para escribirle a una sesión, frenarla o cerrarla, usá Remote Control en la app de Claude.</p>'
 }

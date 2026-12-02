@@ -51,6 +51,8 @@ function normalizar(d, sesionPorDefecto) {
     ...(typeof d.enTurno === 'boolean' ? { enTurno: d.enTurno } : {}),
     // El id de Remote Control (mod v0.15): el celular abre esa sesión en la app de Claude
     ...(esTexto(d.remoto) && FORMA_REMOTO.test(d.remoto) ? { remoto: d.remoto } : {}),
+    // La sesión toma respuestas del celular (mod v0.16): solo entonces Consultas muestra los controles
+    ...(d.respondeCelular === true ? { respondeCelular: true } : {}),
   }
 }
 

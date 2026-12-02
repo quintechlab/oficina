@@ -20,6 +20,7 @@ const LENTE_MS = 380
 const SALE_MS = 140
 const POP_MS = 400
 const GOLPE_MS = 1100
+const MARCA_MS = 320
 
 const listo = () => Promise.resolve()
 
@@ -117,6 +118,13 @@ export function aparece(el) {
   if (!hayMovimiento()) return
   el.classList.add('aparece')
   setTimeout(() => el.classList.remove('aparece'), 400)
+}
+
+/** Una opción recién elegida para responder (S8): su marca late una vez, de .6 a 1 con rebote. */
+export function marca(fila) {
+  const m = fila?.querySelector('.resp-m')
+  if (!m || !hayMovimiento()) return
+  animate(m, { scale: [0.6, 1], duration: MARCA_MS, ease: REBOTE })
 }
 
 /** Una fila que se va (11.6): opacidad en 140 ms, y afuera. */

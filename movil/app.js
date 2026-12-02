@@ -1,7 +1,8 @@
 // Avis en el celular (docs/diseno/avis-celular-ux.md, opción 2): la app. Lee la presencia de GitHub
 // cada 30 s con la app a la vista, arma cada pantalla con vistas.js y la navegación con #/… (3).
-// Solo muestra: no hay canal hacia la PC (S2). Con `?demo` usa dev/demo.js (datos falsos, tokens en
-// memoria); sin eso, github.js y tokens.js.
+// Muestra; el único canal hacia la PC es responder las preguntas de tus sesiones (S8): un comentario en
+// el buzón de avis-privado, que manda solo el botón «Enviar». Con `?demo` usa dev/demo.js (datos
+// falsos, tokens en memoria); sin eso, github.js y tokens.js.
 
 import { defsAvis, avi, claudeDe } from '../widget/src/avis.js'
 import { hayMovimiento } from '../widget/src/tableroMotion.js'
@@ -9,6 +10,7 @@ import * as P from './presencia.js'
 import * as L from './lectura.js'
 import * as V from './vistas.js'
 import * as M from './movimiento.js'
+import * as R from './respuesta.js'
 import { crearTokens, ultimos4, errorFormato } from './tokens.js'
 import { crearFuenteGithub } from './github.js'
 
@@ -19,6 +21,8 @@ const LEJOS_MS = 5 * 60000
 const TARDA_MS = 8000
 const TIC_MS = 5000
 const CONFIRMA_MS = 3000
+/** Con una respuesta enviada y esperando a la PC, se lee cada 10 s (el mod mira el buzón cada 10 s). */
+const ESPERA_ENVIO_MS = 10000
 const CLAVE_PESTANA = 'avis.movil.pestana'
 const TITULOS = { sesiones: 'Tus sesiones', equipo: 'Equipo', horas: 'Horas', consultas: 'Consultas' }
 const PESTANAS = Object.keys(TITULOS)
@@ -41,6 +45,8 @@ const st = {
   // La navegación
   pestana: null, marcada: null, encima: null, origenFoco: null, scroll: {}, visitadas: new Set(), turno: 0, lenteX: null,
   editando: null, probando: false, confirma: null,
+  // Responder (S8): cada llamada por id de pregunta (respuesta.js) y el dueño del token personal
+  respuestas: {}, personal: null, sinTomar: null,
   // Lo último dibujado
   consultasVistas: null, botonAnimo: null, botonCuenta: null, horas: null,
 }
@@ -52,13 +58,15 @@ async function iniciar() {
   if (DEMO) {
     const { crearDemo } = await import('./dev/demo.js')
     const d = crearDemo(params)
-    Object.assign(st, { fuente: d.fuente, tokens: d.tokens, cada: d.cada })
+    Object.assign(st, { fuente: d.fuente, tokens: d.tokens, cada: d.cada, sinTomar: d.sinTomar })
     window.__avis = { leer }
   } else {
     Object.assign(st, { fuente: crearFuenteGithub(), tokens: crearTokens() })
   }
   document.addEventListener('click', alClic)
   document.addEventListener('input', alEscribir)
+  document.addEventListener('change', alElegir)
+  document.addEventListener('keydown', alTecla)
   document.addEventListener('submit', alEnviar)
   addEventListener('popstate', alCambiarHistorial)
   document.addEventListener('visibilitychange', alCambiarVisibilidad)
@@ -157,7 +165,8 @@ function aplicarLectura(r) {
 function programar(r) {
   clearTimeout(st.timer)
   if (document.visibilityState !== 'visible' || !st.tokens.leer('equipo')) return
-  const ms = r.tipo === 'limite' ? L.proximaLectura(r, Date.now()) : (st.cada ?? L.CADA_MS)
+  const cada = st.cada ?? L.CADA_MS
+  const ms = r.tipo === 'limite' ? L.proximaLectura(r, Date.now()) : (hayEnvioEsperando() ? Math.min(cada, ESPERA_ENVIO_MS) : cada)
   st.timer = setTimeout(leer, ms)
 }
 
@@ -227,9 +236,25 @@ function estadoComun(sec) {
   return true
 }
 
+/** ¿Se está escribiendo en un campo de texto dentro de `h`? (respuesta libre de una consulta, S8) */
+const escribiendoEn = h => h.contains(document.activeElement) && document.activeElement.matches('input[type="text"]')
+
+/**
+ * Una tarjeta en la que se está escribiendo no se reescribe (se perdería lo que el teclado está
+ * componiendo): solo se cambia su pie («Enviar» y su pista). Se reescribe entera al salir del campo.
+ */
+function cambiarSoloPie(h, html) {
+  const molde = document.createElement('template')
+  molde.innerHTML = html
+  const nuevo = molde.content.querySelector('.resp-pie')
+  const viejo = h.querySelector('.resp-pie')
+  if (nuevo && viejo && viejo.innerHTML !== nuevo.innerHTML) viejo.innerHTML = nuevo.innerHTML
+}
+
 /**
  * Pone los hijos de `caja` en el orden de `items` (`{ clave, html }`), por clave: los que llegan
- * aparecen, los que se van salen, y los que cambian se reescriben en su lugar sin perder el foco.
+ * aparecen, los que se van salen, y los que cambian se reescriben en su lugar sin perder el foco (vuelve
+ * al control con el mismo id; si ya no está, al primero que se pueda usar).
  */
 function reconciliar(caja, items, etiqueta, nueva, { rv = true } = {}) {
   const vivos = new Map([...caja.children].filter(h => !h.dataset.sale).map(h => [h.dataset.clave, h]))
@@ -245,11 +270,17 @@ function reconciliar(caja, items, etiqueta, nueva, { rv = true } = {}) {
       h.innerHTML = it.html
       h._html = it.html
       if (!nueva) M.aparece(h)
+    } else if (h._html !== it.html && escribiendoEn(h)) {
+      cambiarSoloPie(h, it.html)
     } else if (h._html !== it.html) {
-      const conFoco = h.contains(document.activeElement)
+      const activo = document.activeElement
+      const idFoco = h.contains(activo) ? (activo.id || '') : null
       h.innerHTML = it.html
       h._html = it.html
-      if (conFoco) h.querySelector('a, button')?.focus({ preventScroll: true })
+      if (idFoco !== null) {
+        const mismo = idFoco ? h.querySelector(`#${CSS.escape(idFoco)}`) : null
+        ;(mismo && !mismo.matches(':disabled') ? mismo : h.querySelector('a, button, input:enabled, [data-foco]'))?.focus({ preventScroll: true })
+      }
     }
     const lugar = ancla ? ancla.nextElementSibling : caja.firstElementChild
     if (lugar !== h) caja.insertBefore(h, lugar)
@@ -287,9 +318,43 @@ function pintarConsultas(lista) {
     $('.estado-t', linea).textContent = P.lineaConsultas(lista)
     $('.pt', linea).style.setProperty('--c', 'var(--ambar)')
   }
+  olvidarRespuestasIdas(lista)
   if (!lista.length) { ponerEstado(sec, 'vacio', V.ESTADOS.vacioConsultas()); return }
-  const { caja, nueva } = cajaLista(sec, 'cons-lista', '<p class="nota-final rv">Se abre la app de Claude. Avis solo muestra.</p>')
-  reconciliar(caja, lista.map((c, i) => ({ clave: c.clave, html: V.tarjetaConsulta(c, i) })), 'div', nueva)
+  const conToken = !!st.tokens.leer('horas')
+  const ahora = Date.now()
+  const { caja, nueva } = cajaLista(sec, 'cons-lista', '<p class="nota-final rv"></p>')
+  $('.nota-final', sec).textContent = R.notaConsultas(lista, conToken)
+  reconciliar(caja, lista.map((c, i) => {
+    const vista = R.vistaRespuesta(c, st.respuestas[c.pregunta.id], { conToken, ahoraMs: ahora, sinTomarMs: st.sinTomar ?? undefined })
+    return { clave: c.clave, html: V.tarjetaConsulta(c, i, vista) }
+  }), 'div', nueva)
+}
+
+/** Las consultas de ahora, solo para redibujar Consultas (al elegir o escribir una respuesta). */
+const consultasAhora = () => (hayDatos() ? P.consultas(presencia().mias, Date.now()) : [])
+function pintarSoloConsultas() { pintarConsultas(consultasAhora()) }
+
+/**
+ * Una pregunta que ya no está en la presencia se respondió (desde acá o en Claude): se olvida lo
+ * elegido. Si se había enviado desde acá, se avisa.
+ */
+function olvidarRespuestasIdas(lista) {
+  const vivas = new Set(lista.map(c => c.pregunta.id))
+  for (const id of Object.keys(st.respuestas)) {
+    if (vivas.has(id)) continue
+    if (st.respuestas[id].envio?.estado === 'enviada') anunciar('La pregunta ya se respondió.')
+    delete st.respuestas[id]
+  }
+}
+
+/** ¿Hay una respuesta enviada que la PC todavía no tomó (y no pasaron los 90 s)? Entonces se lee más seguido. */
+const hayEnvioEsperando = () => Object.values(st.respuestas).some(l => R.estadoEnvio(l.envio, Date.now(), st.sinTomar ?? undefined) === 'esperando')
+const hayEnvio = () => Object.values(st.respuestas).some(l => l.envio?.estado === 'enviada')
+
+/** La región en vivo (#anuncio): se vacía primero, así el mismo texto se vuelve a leer. */
+function anunciar(texto) {
+  el.anuncio.textContent = ''
+  el.anuncio.textContent = texto
 }
 
 function pintarHoras() {
@@ -329,9 +394,10 @@ function pintarBoton(pres, lista, ahora) {
   st.consultasVistas = claves
 }
 
-/** «al día · hace N s» cada 5 s, sin movimiento (11.6). */
+/** «al día · hace N s» cada 5 s, sin movimiento (11.6); con una respuesta enviada, también su estado (a los 90 s). */
 function tic() {
   if (!st.ultimaBuena) return
+  if (hayEnvio()) pintarSoloConsultas()
   const l = L.lineaEstado({ ultimaBuena: st.ultimaBuena, conError: !!st.fallo }, Date.now())
   for (const p of ['sesiones', 'equipo']) {
     const linea = $('.tit-sub', el.sec[p])
@@ -553,6 +619,8 @@ function actualizarGuardar(raiz) {
 }
 
 function alEscribir(e) {
+  const respuesta = e.target.closest?.('.resp-t')
+  if (respuesta) { escribirRespuesta(respuesta); return }
   const input = e.target.closest?.('.campo input')
   if (!input) return
   actualizarGuardar(input.closest('#configurar, #encima'))
@@ -679,17 +747,114 @@ function olvidar(boton) {
   Object.assign(st, {
     yo: null, etag: null, comentarios: null, ultimaBuena: 0, fallo: null, tokenInvalido: false, intentada: false, tarda: false,
     encima: null, editando: null, confirma: null, consultasVistas: null, botonAnimo: null, botonCuenta: null, horas: null,
-    visitadas: new Set(), scroll: {}, pestana: null, marcada: null, lenteX: null,
+    visitadas: new Set(), scroll: {}, pestana: null, marcada: null, lenteX: null, respuestas: {}, personal: null,
   })
   el.app.inert = false
   for (const p of PESTANAS) armarSeccion(p)
   mostrarConfigurar()
 }
 
+// ------------------------------------------------------------------ responder (S8)
+// Nada viene elegido, ningún tiempo elige y elegir o escribir nunca envían: solo «Enviar» (alClic).
+
+/**
+ * La consulta a la que apunta un control, tal como se dibujó (`data-pregunta`, `data-item`), si sigue
+ * pendiente y su sesión toma respuestas del celular; si no, null.
+ */
+function consultaDe(control) {
+  const item = Number(control.dataset.item)
+  return consultasAhora().find(c => c.respondeCelular && c.pregunta.id === control.dataset.pregunta && c.indice === item) ?? null
+}
+
+/** Elegir una opción u «Otra respuesta» (radio o casilla). Redibuja la tarjeta desde lo elegido. */
+function alElegir(e) {
+  const input = e.target.closest?.('.resp-op input')
+  if (!input) return
+  const tarjeta = input.closest('[data-clave]')
+  if (tarjeta) tarjeta._html = '' // se redibuja siempre: lo que se ve sale de lo elegido, no del clic
+  const c = consultaDe(input)
+  if (c) {
+    const op = input.dataset.op
+    const accion = op === 'otra' ? { tipo: 'otra' } : { tipo: 'opcion', k: Number(op) }
+    st.respuestas[c.pregunta.id] = R.cambiarEleccion(st.respuestas[c.pregunta.id] ?? R.llamadaVacia(), c.pregunta, c.indice, accion)
+  }
+  pintarSoloConsultas()
+  const nuevo = input.id ? document.getElementById(input.id) : null
+  if (!nuevo?.checked) return
+  M.marca(nuevo.closest('.resp-op'))
+  // «Otra respuesta» lleva al campo para escribirla
+  if (input.dataset.op === 'otra') nuevo.closest('.resp')?.querySelector('.resp-t')?.focus()
+}
+
+/** Escribir la otra respuesta: cambia lo elegido y el pie («Enviar»), sin reescribir el campo. */
+function escribirRespuesta(campo) {
+  const c = consultaDe(campo)
+  if (!c) return
+  st.respuestas[c.pregunta.id] = R.cambiarEleccion(st.respuestas[c.pregunta.id] ?? R.llamadaVacia(), c.pregunta, c.indice, { tipo: 'texto', texto: campo.value })
+  pintarSoloConsultas()
+}
+
+/** Enter en la otra respuesta solo cierra el teclado: no envía (y no corta lo que el teclado compone). */
+function alTecla(e) {
+  if (e.key !== 'Enter' || e.isComposing || !e.target.matches?.('.resp-t')) return
+  e.preventDefault()
+  e.target.blur()
+}
+
+/** El login del dueño del token personal (de `/user`, una vez por token), o el error para mostrar. */
+async function loginPersonal(token) {
+  if (st.personal?.token === token) return { login: st.personal.login }
+  const u = await st.fuente.leerYo(token)
+  if (L.clasificar(u.status, u.cabeceras, Date.now()).tipo !== 'ok') return { error: R.resultadoEnvio(u.status, u.cabeceras, Date.now()) }
+  const login = u.datos?.login
+  if (!R.loginValido(login)) return { error: { ok: false, tipo: 'error', texto: 'No se pudo saber de quién es tu token personal. Probá de nuevo.' } }
+  st.personal = { token, login }
+  return { login }
+}
+
+/**
+ * «Enviar» (el único que manda): con la llamada completa, deja un comentario en el buzón de
+ * avis-privado y pasa a «Enviando…», «Enviada · esperando a tu PC» o al error.
+ */
+async function enviarRespuesta(boton) {
+  const c = consultaDe(boton)
+  const token = st.tokens.leer('horas')
+  if (!c || !token) return
+  const id = c.pregunta.id
+  const llamada = st.respuestas[id] ?? R.llamadaVacia()
+  if (R.bloqueada(llamada)) return
+  const cuerpo = R.cuerpoListo(c.pregunta, llamada)
+  if (!cuerpo) return
+  const tocadoEn = new Date().toISOString()
+  st.respuestas[id] = R.conEnvio(llamada, { estado: 'enviando', desde: Date.now() })
+  anunciar('Enviando tu respuesta…')
+  pintarSoloConsultas()
+  const quien = await loginPersonal(token)
+  let r = quien.error
+  if (!r) {
+    const datos = R.datosRespuesta({ sesion: c.sesion, pregunta: id, tocadoEn, ...cuerpo })
+    const res = await st.fuente.responder(token, quien.login, R.cuerpoComentario(datos))
+    r = R.resultadoEnvio(res.status, res.cabeceras, Date.now())
+  }
+  // La pregunta pudo irse mientras tanto (respondida en Claude): no queda nada que mostrar
+  const actual = st.respuestas[id]
+  if (!actual) return
+  st.respuestas[id] = R.conEnvio(actual, r.ok ? { estado: 'enviada', desde: Date.now() } : { estado: 'error', desde: Date.now(), tipo: r.tipo, texto: r.texto })
+  anunciar(r.ok ? 'Enviada. Esperando a tu PC.' : r.texto)
+  pintarSoloConsultas()
+  const pie = document.getElementById(boton.id)?.closest('.resp-pie') ?? $(`[data-clave="${CSS.escape(c.clave)}"] .resp-pie`, el.sec.consultas)
+  if (r.ok) {
+    const ok = pie?.querySelector('.resp-ok')
+    if (ok) M.aparece(ok)
+    programar({ tipo: 'ok' })
+  }
+}
+
 // ------------------------------------------------------------------ eventos
 
 const ACCIONES = {
   reintentar: () => leer(),
+  'enviar-respuesta': b => enviarRespuesta(b),
   'cambiar-equipo': () => { st.editando = 'equipo'; empujar({ pantalla: 'ajustes', pestana: 'sesiones', detalle: null }, null) },
   'agregar-horas': () => { st.editando = 'horas'; empujar({ pantalla: 'ajustes', pestana: 'sesiones', detalle: null }, null) },
   'editar-equipo': () => editar('equipo'),
