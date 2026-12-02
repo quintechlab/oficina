@@ -87,8 +87,18 @@ pub fn presencia_dormida(p: &Value, ahora: DateTime<Utc>) -> bool {
         .is_some_and(|t| ahora - t.with_timezone(&Utc) > Duration::minutes(MINUTOS_DORMIDA))
 }
 
-/// El PID y el `procStart` que Claude Code registró para la sesión, si hay exactamente uno.
-pub fn proceso_de_sesion(carpeta: &Path, sesion: &str) -> Option<(u32, u64)> {
+/// Un proceso que Claude Code registró en `~/.claude/sessions/<pid>.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Registrado {
+    pub sesion: String,
+    pub pid: u32,
+    /// `procStart`: cuándo arrancó el proceso (FILETIME), para no confundirlo con un PID reusado.
+    pub arranque: u64,
+}
+
+/// Lo que registró Claude Code: un `Registrado` por cada `<pid>.json` bien formado (con `sessionId`,
+/// `pid` igual al nombre del archivo y `procStart`). None si no se pudo leer la carpeta.
+pub fn registro_claude(carpeta: &Path) -> Option<Vec<Registrado>> {
     let mut hallados = Vec::new();
     for e in std::fs::read_dir(carpeta).ok()?.filter_map(Result::ok) {
         let ruta = e.path();
@@ -98,9 +108,9 @@ pub fn proceso_de_sesion(carpeta: &Path, sesion: &str) -> Option<(u32, u64)> {
         let Some(v) = std::fs::read_to_string(&ruta).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
             continue;
         };
-        if v["sessionId"].as_str() != Some(sesion) {
+        let Some(sesion) = v["sessionId"].as_str().filter(|s| !s.is_empty()) else {
             continue;
-        }
+        };
         let pid = v["pid"].as_u64().and_then(|p| u32::try_from(p).ok());
         // El archivo se llama como su PID: uno que no coincide no se usa
         let nombre_ok = pid.is_some_and(|p| ruta.file_stem().is_some_and(|s| s.to_string_lossy() == p.to_string()));
@@ -109,11 +119,22 @@ pub fn proceso_de_sesion(carpeta: &Path, sesion: &str) -> Option<(u32, u64)> {
             Value::Number(n) => n.as_u64(),
             _ => None,
         };
-        match (pid, arranque) {
-            (Some(p), Some(a)) if nombre_ok => hallados.push((p, a)),
-            _ => {}
+        if let (Some(pid), Some(arranque), true) = (pid, arranque, nombre_ok) {
+            hallados.push(Registrado { sesion: sesion.to_string(), pid, arranque });
         }
     }
+    Some(hallados)
+}
+
+/// ¿El proceso registrado sigue vivo? Existe un proceso con ese PID que arrancó en `procStart`.
+pub fn registrado_vivo(r: &Registrado, procesos: &dyn Procesos) -> bool {
+    procesos.abrir(r.pid).is_some_and(|p| p.arranque() == Some(r.arranque))
+}
+
+/// El PID y el `procStart` que Claude Code registró para la sesión, si hay exactamente uno.
+pub fn proceso_de_sesion(carpeta: &Path, sesion: &str) -> Option<(u32, u64)> {
+    let mut hallados: Vec<(u32, u64)> =
+        registro_claude(carpeta)?.into_iter().filter(|r| r.sesion == sesion).map(|r| (r.pid, r.arranque)).collect();
     if hallados.len() == 1 { hallados.pop() } else { None }
 }
 

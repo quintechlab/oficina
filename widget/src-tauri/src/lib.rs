@@ -11,6 +11,7 @@ mod habitos;
 mod historial;
 mod horas;
 mod ids;
+mod limpieza;
 mod preferencias;
 mod proyectos;
 mod mcp_avis;
@@ -2119,6 +2120,18 @@ pub fn run() {
             let para_sondeo = handle.clone();
             let hilo = std::thread::Builder::new().name(String::from("oficina-puntero")).spawn(move || sondear_puntero(para_sondeo))?;
             *handle.state::<Estado>().sondeo.lock().unwrap() = Some(hilo.thread().clone());
+            // La limpieza de presencias (limpieza.rs): al arrancar y cada 10 min borra los archivos de
+            // las sesiones que Claude Code ya no tiene abiertas. Un solo hilo para toda la vida de la app
+            #[cfg(windows)]
+            std::thread::Builder::new().name(String::from("oficina-limpieza")).spawn(|| loop {
+                if let (Some(oficina), Some(claude)) = (sesiones::carpeta_sesiones(), transcripcion::carpeta_claude()) {
+                    let borrados = limpieza::limpiar_con(&oficina, &claude.join("sessions"), std::time::SystemTime::now(), &terminar::Windows);
+                    if borrados > 0 {
+                        registrar(format!("limpieza: {borrados} presencias de sesiones cerradas"));
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(limpieza::MINUTOS_ENTRE_LIMPIEZAS * 60));
+            })?;
             // El mod automático (#17): instala el mod si falta y lo actualiza una vez por día, sin clic.
             // Un solo hilo para toda la vida de la app: nunca hay dos revisiones a la vez
             let para_mod = handle.clone();
