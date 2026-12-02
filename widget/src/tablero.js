@@ -13,7 +13,7 @@ import {
   animoSesion, animoSubagente, personajeDeNombre, personajeSubagente, variantesEquipo, tiempoSubagente, textoActividad, tituloActividad,
   preguntasPendientes, escapar, tiempoRelativo, nombreProyecto, FUERA_DE_REPO, dormida, ANIMOS_DE_TRABAJO,
 } from './logica.js'
-import { nombreCorto, grupoRepo, GRUPOS_TIRA } from './modulos.js'
+import { nombreCorto, grupoRepo, haceLista, GRUPOS_TIRA } from './modulos.js'
 
 /** Nombre accesible del estado de un Avi que está solo (la marca y el vacío): "Claude, durmiendo". */
 export const ANIMO = { coordinando: 'coordinando el equipo', durmiendo: 'durmiendo', escribiendo: 'escribiendo en la notebook', pensando: 'pensando', leyendo: 'leyendo', comando: 'ejecutando un comando', editando: 'editando', comiendo: 'comiendo tokens', listo: 'listo', reposo: 'listo', fallo: 'falló', esperando: 'esperando', teEspera: 'esperándote', inactiva: 'sin actividad', saluda: 'saluda' }
@@ -285,7 +285,7 @@ export function listaRepos(proyectos, ocultos, ahoraMs = Date.now()) {
       const p = proyectos[k]
       const d = datosRepo(p, ahoraMs)
       const turno = ultimoTurnoRepo(p)
-      const t = turno ? `<span class="rm-t" aria-hidden="true">${escapar(tiempoCorto(tiempoRelativo(turno, ahoraMs)))}</span>` : ''
+      const t = turno ? `<span class="rm-t" aria-hidden="true">${escapar(haceLista(turno, ahoraMs))}</span>` : ''
       const tab = primera ? '0' : '-1'
       primera = false
       return `<button type="button" class="${d.duerme ? 'rm-op dormida' : 'rm-op'}" role="option" aria-selected="false" tabindex="${tab}" data-accion="ir" data-proy="${k}" data-repo="${escapar(p.repo ?? '')}" title="${escapar(p.repo ?? p.nombre)}" aria-label="${escapar(d.nombre)}">${d.icono}<span class="rm-n">${escapar(p.nombre)}</span>${d.chip}${t}</button>`

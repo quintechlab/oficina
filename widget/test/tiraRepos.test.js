@@ -384,6 +384,51 @@ test('estilos: la tira en renglones sin scroll ni máscara; el «+n», la lista 
   // Las transiciones del «+n» y de las opciones se apagan con movimiento reducido y en pausa
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n {2}\.mod, \.mod-ic, \.ind-mod, \.rch, \.rch-mas, \.rm-op \{ transition: none \}/)
   assert.match(css, /body\.pausa \.mod, body\.pausa \.mod-ic, body\.pausa \.ind-mod, body\.pausa \.rch, body\.pausa \.rch-mas, body\.pausa \.rm-op \{ transition: none \}/)
-  // La tira no entra al cambiar de proyecto (tableroMotion la nombra por #repos; ahora la envuelve .repos-caja)
-  assert.match(css, /\.principal > \.repos-caja\.cambia \{ animation: none \}/)
+})
+
+// Detalles del 27/11 (pedido de Quintana: «arreglá los tres detalles de la tira»)
+
+test('haceLista: minutos, horas del mismo día, «ayer» y días (tira-repos-ux.md 7.2)', async () => {
+  const { haceLista } = await import('../src/modulos.js')
+  const hace = ms => new Date(AHORA - ms).toISOString()
+  assert.equal(haceLista(hace(4 * 60000), AHORA), '4 min')
+  assert.equal(haceLista(hace(20000), AHORA), '1 min')
+  assert.equal(haceLista(hace(2 * 3600000 + 5 * 60000), AHORA), '2 h')
+  // AHORA es 12:00 de Argentina: 13 h antes es el día anterior
+  assert.equal(haceLista(hace(13 * 3600000), AHORA), 'ayer')
+  assert.equal(haceLista(hace(48 * 3600000 + 20 * 60000), AHORA), '2 d')
+  assert.equal(haceLista('no es fecha', AHORA), '')
+})
+
+test('la lista del «+n» muestra «ayer» y no «48 h 20 m»', () => {
+  const ayer = new Date(AHORA - 20 * 3600000).toISOString()
+  const proyectos = Array.from({ length: 15 }, (_, k) => ({
+    repo: `q/repo-${String(k).padStart(2, '0')}`, nombre: `repo-${String(k).padStart(2, '0')}`,
+    sesiones: [{ sesion: `s${k}`, actividad: 'esperándote', ultimoTurno: ayer, actualizado: new Date(AHORA).toISOString() }],
+  }))
+  const h = listaRepos(proyectos, proyectos.map(p => p.repo), AHORA)
+  assert.match(h, /<span class="rm-t" aria-hidden="true">ayer<\/span>/)
+  assert.doesNotMatch(h, / h \d+ m</)
+})
+
+test('repoInicial: sin repo elegido, el primero de la tira (el más urgente), no el primero alfabético', async () => {
+  const { repoInicial } = await import('../src/modulos.js')
+  const ahora = new Date(AHORA).toISOString()
+  const proyectos = [
+    { repo: 'q/a-dormido', sesiones: [{ sesion: 'a', actividad: 'esperándote', ultimoTurno: new Date(AHORA - 3 * 3600000).toISOString(), actualizado: ahora }] },
+    { repo: 'q/b-trabaja', sesiones: [{ sesion: 'b', actividad: 'editando', actualizado: ahora, ultimoTurno: ahora, enTurno: true }] },
+  ]
+  assert.equal(repoInicial(proyectos, AHORA), 'q/b-trabaja')
+  assert.equal(repoInicial([], AHORA), null)
+})
+
+test('main.js elige el repo inicial con repoInicial y la tira entra con entraTira al mostrarse', () => {
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8')
+  assert.match(main, /if \(i < 0\) \{ st\.repo = repoInicial\(st\.proyectos, ahora\);/)
+  assert.match(main, /entrada\(\)\r?\n\s*movimientoModulos\.entraTira\(\$\('#repos'\)\)/)
+  const motion = readFileSync(new URL('../src/tableroMotion.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(motion, /#repos > \.rch/)
+  assert.match(motion, /const QUIETOS = '\.cab, \.repos-caja, #repos, #aviso-p'/)
+  const css = readFileSync(new URL('../src/estilos.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(css, /\.repos-caja\.cambia/)
 })

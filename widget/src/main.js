@@ -114,7 +114,7 @@ import {
 } from './proyectosVista.js'
 import * as movimientoProyectos from './proyectosMotion.js'
 import { MODULOS, irModulo as planModulo, alEscModulo, cuentaModulo, nombreModulo, avisoPregunta, moduloAlExpandir, cuentasModulosMini,
-  ordenTira, repartirTira, grupoRepo, pasoTira, pasoLista, repoVecino, ESPERA_REORDEN_MS,
+  ordenTira, repartirTira, grupoRepo, pasoTira, pasoLista, repoVecino, repoInicial, ESPERA_REORDEN_MS,
 } from './modulos.js'
 import { avisoPreguntaHtml, cuentasMiniHtml } from './modulosVista.js'
 import * as movimientoModulos from './modulosMotion.js'
@@ -1278,7 +1278,7 @@ function pintar() {
   $('#marco').classList.toggle('con-hoja', hoja)
 
   let i = st.proyectos.findIndex(p => p.repo === st.repo)
-  if (i < 0) { i = 0; st.repo = st.proyectos[0].repo }
+  if (i < 0) { st.repo = repoInicial(st.proyectos, ahora); i = Math.max(0, st.proyectos.findIndex(p => p.repo === st.repo)) }
   const proyecto = st.proyectos[i]
   // La tira de repos arriba de las sesiones (modulos-ux.md 4.4, M2), en orden de urgencia y en hasta dos
   // renglones (tira-repos-ux.md 4 y 6). Con la lista del «+n» abierta no se redibuja (4.3 y 8.2)
@@ -1337,6 +1337,7 @@ function pintar() {
   if (!st.revelado && !st.fuera && !st.mini && !(st.acople && !st.vista)) {
     st.revelado = true
     entrada()
+    movimientoModulos.entraTira($('#repos'))
     entradaEscenas(document.querySelectorAll('#sesiones > .ses'))
   }
   pintarDividida(ahora)
