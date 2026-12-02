@@ -144,6 +144,16 @@ export function envolverComentario(c: ComentarioPresencia): string {
 }
 
 /**
+ * El comentario solo si lo publicó la persona que dice ser (`autor`, el login de GitHub de quien lo
+ * escribió, sin distinguir mayúsculas): cualquiera del equipo puede comentar el Issue, y un
+ * comentario a nombre de otro no debe mostrar sesiones ni preguntas que esa persona no tiene.
+ */
+export function comentarioDelAutor(cuerpo: string | null | undefined, autor: string | null | undefined): ComentarioPresencia | null {
+  const c = extraerComentario(cuerpo)
+  return c && typeof autor === 'string' && c.usuario.toLowerCase() === autor.toLowerCase() ? c : null
+}
+
+/**
  * El comentario de una persona; null si no es un comentario del mod. Un comentario v1 (un solo
  * estado, versiones 0.1 y 0.2) se lee como una única sesión, así nadie desaparece al actualizar.
  */

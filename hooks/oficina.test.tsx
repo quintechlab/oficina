@@ -38,6 +38,7 @@ import {
   podarFantasmas,
   sesionesAbiertas,
   puenteRemoto,
+  comentarioDelAutor,
   preguntaDesdeEntrada,
   quitarSesion,
   unirComentarios,
@@ -228,6 +229,16 @@ test('el id de Remote Control sale del registro de la sesión propia, solo si ti
   expect(extraerComentario(envolverComentario(ponerSesion(null, conRemoto, Date.parse(AHORA))))?.sesiones[0]?.remoto).toBe('session_01PMQw9C6YEs8E7o9FR8S287')
   const malo = presencia({ sesion: 'a', remoto: 'javascript:alert(1)' })
   expect(extraerComentario(envolverComentario(ponerSesion(null, malo, Date.parse(AHORA))))?.sesiones[0]?.remoto).toBe(undefined)
+})
+
+test('un comentario cuenta solo si lo publicó la persona que dice ser', async () => {
+  const cuerpo = envolverComentario(ponerSesion(null, presencia({ sesion: 'a' }), Date.parse(AHORA)))
+  expect(comentarioDelAutor(cuerpo, 'campos')?.usuario).toBe('campos')
+  expect(comentarioDelAutor(cuerpo, 'Campos')?.usuario).toBe('campos')
+  // Otro integrante publica un comentario a nombre de Campos: no cuenta
+  expect(comentarioDelAutor(cuerpo, 'nicoequintana')).toBe(null)
+  expect(comentarioDelAutor(cuerpo, undefined)).toBe(null)
+  expect(comentarioDelAutor('sin json', 'campos')).toBe(null)
 })
 
 test('al volver a publicar, las otras sesiones conservan su último turno, si están en turno y su Remote Control', async () => {

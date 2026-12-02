@@ -112,9 +112,11 @@ function elegirPrincipal(c, ahoraMs) {
  */
 export function companeros(comentarios, yo, ahoraMs) {
   const porPersona = new Map()
-  for (const { cuerpo } of comentarios) {
+  for (const { usuario, cuerpo } of comentarios) {
     const c = extraerComentario(cuerpo)
-    if (!c) continue
+    // Solo cuenta lo que cada persona publica de sí misma: un comentario que dice ser de otro
+    // (cualquiera del equipo puede comentar el Issue) no aparece, ni como el otro ni como su autor
+    if (!c || typeof usuario !== 'string' || c.usuario.toLowerCase() !== usuario.toLowerCase()) continue
     const clave = c.usuario.toLowerCase()
     porPersona.set(clave, unirComentarios(porPersona.get(clave), c))
   }

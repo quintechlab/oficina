@@ -102,3 +102,16 @@ test('conserva los procesos, el último turno, si está en turno y el id de Remo
   assert.equal(a.remoto, 'session_01PMQw9C6YEs8E7o9FR8S287')
   for (const campo of ['procesos', 'ultimoTurno', 'enTurno', 'remoto']) assert.equal(campo in b, false, campo)
 })
+
+test('un comentario que dice ser de otra persona no cuenta: manda el autor del comentario en GitHub', () => {
+  const comentario = d => envolver({ v: 2, usuario: d, nombre: 'X', ausente: false, actualizado: hace(MIN), sesiones: [sesion({ usuario: d })] })
+  const lista = companeros([
+    { usuario: 'NCsolucionesdigitales', cuerpo: comentario('NCsolucionesdigitales') },
+    // Campos publica un comentario que dice ser de Quintana: ni aparece como Quintana ni pisa a Campos
+    { usuario: 'NCsolucionesdigitales', cuerpo: comentario('nicoequintana') },
+    { usuario: 'otro', cuerpo: comentario('NCsolucionesdigitales') },
+  ], null, AHORA)
+  assert.deepEqual(lista.map(c => [c.usuario, c.sesiones.length]), [['NCsolucionesdigitales', 1]])
+  // Sin distinguir mayúsculas, como el login de GitHub
+  assert.equal(companeros([{ usuario: 'ncsolucionesdigitales', cuerpo: comentario('NCsolucionesdigitales') }], null, AHORA).length, 1)
+})

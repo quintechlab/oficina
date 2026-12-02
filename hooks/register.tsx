@@ -57,6 +57,7 @@ import {
   podarFantasmas,
   sesionesAbiertas,
   puenteRemoto,
+  comentarioDelAutor,
   quitarSesion,
   unirComentarios,
   fechaCorta,
@@ -828,13 +829,14 @@ async function refrescar($: EngineInterface): Promise<void> {
   try {
     const quien = yo ?? (await obtenerYo($).catch(() => null))
     const ahoraMs = await $.clock.now()
-    const comentarios = await ghJson<Array<{ id: number; body: string }>>($, [
+    const comentarios = await ghJson<Array<{ id: number; body: string; user?: { login?: string } }>>($, [
       'api', `repos/${config.datos}/issues/${config.issue}/comments?per_page=100`,
     ])
-    // Una ficha por persona, aunque tenga más de un comentario (ver unirComentarios)
+    // Una ficha por persona, aunque tenga más de un comentario (ver unirComentarios); solo lo que
+    // cada una publica de sí misma
     const porPersona = new Map<string, ComentarioPresencia>()
     for (const c of comentarios) {
-      const comentario = extraerComentario(c.body)
+      const comentario = comentarioDelAutor(c.body, c.user?.login)
       if (!comentario) continue
       const clave = comentario.usuario.toLowerCase()
       porPersona.set(clave, unirComentarios(porPersona.get(clave), comentario))
