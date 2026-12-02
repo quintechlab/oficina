@@ -56,6 +56,12 @@ export type Presencia = {
    */
   ultimoTurno?: string
   /**
+   * Id al azar de la máquina que publicó la entrada (se guarda en `$.store`, que es de la máquina).
+   * Con él, cada sesión descarta las entradas de su misma máquina que Claude Code ya no tiene
+   * abiertas (`~/.claude/sessions`), sin tocar las de otra computadora. Desde la v0.14.
+   */
+  maquina?: string
+  /**
    * El tiempo que trabajaron los agentes de la sesión (ver `ArchivoHoras`). Va **solo en el archivo
    * local**, como `cwd`: el comentario de GitHub nunca lo lleva. Desde la v0.13.
    */

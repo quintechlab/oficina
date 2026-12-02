@@ -18,7 +18,7 @@ Mod de Claude Code "oficina": panel de presencia del equipo Quintech Studio. Lee
 
 El detalle de cada área vive en `docs/contexto/`. Antes de tocar un área, leer su archivo entero.
 
-- `docs/contexto/mod-presencia.md`: campos opcionales de la presencia por versión del mod (v0.4 `actividad`/`agentes`/`preguntas`, v0.6 `procesos`, v0.8 `conversa` y la marca `[avis:…]` de SendMessage, v0.9 pasos de subagentes) y la línea de Claude (`animoSesion`/`textoActividad`).
+- `docs/contexto/mod-presencia.md`: campos opcionales de la presencia por versión del mod (v0.4 `actividad`/`agentes`/`preguntas`, v0.6 `procesos`, v0.8 `conversa` y la marca `[avis:…]` de SendMessage, v0.9 pasos de subagentes, v0.14 `maquina` y la poda de sesiones fantasma) y la línea de Claude (`animoSesion`/`textoActividad`).
 - `docs/contexto/control-sesiones.md`: responder preguntas (`respuestas/`, `carreraConDialogo`), mandar mensajes y frenar (v0.10, `ordenes/`, `control.js`), cerrar y «Qué hizo» (v0.11, `transcripcion.rs`, `historial.js`), sesiones dormidas y «Terminar» (v0.12, `terminar.rs`, `dormida`).
 - `docs/contexto/horas.md`: mod v0.13 y widget 0.17: tramos en `~/.claude/oficina/horas/`, qué frena el reloj, `horas.rs`/`horas.js`, módulo «Horas».
 - `docs/contexto/widget-ventana.md`: instalador y `target` fuera de OneDrive, ventana única y formas (acoplada, flotante, tira), tamaño sin zoom (#47), primeros pasos (#10), mod automático (#17), búsqueda de `claude.exe`/`gh`, `gh auth login --web`.

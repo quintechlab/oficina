@@ -89,6 +89,8 @@ function normalizar(d: Partial<Presencia>, sesionPorDefecto: string): Presencia 
     ...(Array.isArray(d.procesos) ? { procesos: d.procesos.filter(esProceso) } : {}),
     // Campo de la v0.8
     ...(Array.isArray(d.conversa) ? { conversa: d.conversa.filter(esConversa) } : {}),
+    // Campo de la v0.14
+    ...(typeof d.maquina === 'string' && d.maquina ? { maquina: d.maquina } : {}),
   }
 }
 
@@ -228,6 +230,48 @@ export function unirComentarios(a: ComentarioPresencia | undefined, b: Comentari
     if (!previa || Date.parse(s.actualizado) > Date.parse(previa.actualizado)) porSesion.set(s.sesion, s)
   }
   return { ...reciente, sesiones: [...porSesion.values()] }
+}
+
+/**
+ * Los id de las sesiones que Claude Code tiene abiertas en esta máquina, leídos de sus archivos
+ * `~/.claude/sessions/<pid>.json` (cada uno trae `sessionId`; Claude Code lo borra al terminar el
+ * proceso). null si la sesión `propia` no figura: el registro no se pudo leer o cambió de forma, y
+ * entonces no se descarta nada.
+ */
+export function sesionesAbiertas(textos: ReadonlyArray<string | null>, propia: string): Set<string> | null {
+  const abiertas = new Set<string>()
+  for (const texto of textos) {
+    if (!texto) continue
+    try {
+      const id = (JSON.parse(texto) as { sessionId?: unknown }).sessionId
+      if (typeof id === 'string' && id) abiertas.add(id)
+    } catch {
+      // Un archivo a medio escribir o ajeno no cuenta
+    }
+  }
+  return abiertas.has(propia) ? abiertas : null
+}
+
+/** Una entrada que publicó hace menos que esto no se descarta: su sesión puede estar recién arrancando. */
+export const MINUTOS_GRACIA_FANTASMA = 2
+
+/**
+ * Descarta las entradas de esta máquina cuya sesión ya no está abierta: se cortaron sin `session.end`
+ * (ventana recargada, proceso muerto, máquina apagada) y si no quedarían hasta 12 h como inactivas.
+ * Las de otra máquina y las de versiones sin `maquina` siguen la regla de las 12 h.
+ */
+export function podarFantasmas(
+  c: ComentarioPresencia,
+  maquina: string,
+  abiertas: ReadonlySet<string> | null,
+  ahoraMs: number,
+): ComentarioPresencia {
+  if (!abiertas) return c
+  const gracia = MINUTOS_GRACIA_FANTASMA * 60000
+  const sesiones = c.sesiones.filter(
+    s => s.maquina !== maquina || abiertas.has(s.sesion) || ahoraMs - Date.parse(s.actualizado) < gracia,
+  )
+  return sesiones.length === c.sesiones.length ? c : { ...c, sesiones }
 }
 
 /** Saca la entrada de una sesión (al cerrarla); las demás quedan como estaban. */

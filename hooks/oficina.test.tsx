@@ -35,6 +35,8 @@ import {
   MAX_PASOS,
   podarSubagentes,
   ponerSesion,
+  podarFantasmas,
+  sesionesAbiertas,
   preguntaDesdeEntrada,
   quitarSesion,
   unirComentarios,
@@ -200,6 +202,34 @@ test('otra sesión activa en otro repositorio se lista aparte', async () => {
   const elegida = elegirPrincipal(ponerSesion(ponerSesion(null, crm, ahora), web, ahora), ahora)
   expect(elegida.presencia.sesion).toBe('crm')
   expect(elegida.otras.map(o => o.sesion)).toEqual(['web'])
+})
+
+test('las sesiones abiertas salen del registro de Claude Code; sin la propia no hay registro confiable', async () => {
+  const archivo = (sessionId: string) => JSON.stringify({ pid: 1, sessionId, cwd: 'C:\\x', kind: 'interactive' })
+  expect(sesionesAbiertas([archivo('a'), archivo('b'), 'roto', null, '{"pid":3}'], 'a')).toEqual(new Set(['a', 'b']))
+  // La sesión que pregunta no figura: el registro cambió de forma o no se pudo leer, no se poda nada
+  expect(sesionesAbiertas([archivo('b')], 'a')).toBe(null)
+  expect(sesionesAbiertas([], 'a')).toBe(null)
+})
+
+test('se descartan las sesiones de esta máquina que Claude Code ya no tiene abiertas', async () => {
+  const ahora = Date.parse(AHORA)
+  const haceMin = (m: number) => new Date(ahora - m * 60000).toISOString()
+  const quintana = { usuario: 'nicoequintana', nombre: 'Quintana' }
+  const viva = presencia({ ...quintana, sesion: 'viva', maquina: 'm1', actualizado: haceMin(30) })
+  const fantasma = presencia({ ...quintana, sesion: 'fantasma', maquina: 'm1', actualizado: haceMin(30) })
+  const recien = presencia({ ...quintana, sesion: 'recien', maquina: 'm1', actualizado: haceMin(1) })
+  const otraMaquina = presencia({ ...quintana, sesion: 'notebook', maquina: 'm2', actualizado: haceMin(30) })
+  const sinMaquina = presencia({ ...quintana, sesion: 'vieja', actualizado: haceMin(30) })
+  const propia = presencia({ ...quintana, sesion: 'propia', maquina: 'm1', actualizado: AHORA })
+  const c: ComentarioPresencia = { v: 2, ...quintana, ausente: false, actualizado: AHORA, sesiones: [viva, fantasma, recien, otraMaquina, sinMaquina, propia] }
+  const abiertas = new Set(['viva', 'propia'])
+  // Solo cae la de esta máquina que no está abierta; la que publicó hace menos de 2 min se espera
+  expect(podarFantasmas(c, 'm1', abiertas, ahora).sesiones.map(s => s.sesion)).toEqual(['viva', 'recien', 'notebook', 'vieja', 'propia'])
+  // Sin registro confiable no se toca nada
+  expect(podarFantasmas(c, 'm1', null, ahora)).toEqual(c)
+  // La máquina viaja en el comentario: la próxima publicación la puede reconocer
+  expect(extraerComentario(envolverComentario(ponerSesion(null, propia, ahora)))?.sesiones[0]?.maquina).toBe('m1')
 })
 
 test('todas las sesiones vivas se listan, la principal primero, aunque compartan repositorio', async () => {

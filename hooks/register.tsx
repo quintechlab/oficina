@@ -54,6 +54,8 @@ import {
   envolverComentario,
   extraerComentario,
   ponerSesion,
+  podarFantasmas,
+  sesionesAbiertas,
   quitarSesion,
   unirComentarios,
   fechaCorta,
@@ -290,6 +292,8 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
     puedeCerrar: esTerminal,
     // Desde la v0.12: el último turno, para plegar la sesión que quedó quieta
     ultimoTurno: (ultimoTurno ??= ahora),
+    // Desde la v0.14: de qué máquina es, para descartar las sesiones que Claude Code ya cerró
+    maquina: await idMaquina($),
   }
   // La carpeta (v0.11) y el tiempo trabajado (v0.13) van solo en el archivo local: `p`, lo que se
   // publica en GitHub, no los lleva
@@ -301,11 +305,40 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
   const huella = JSON.stringify({ ...p, actualizado: '', ausente })
   if (!forzar && huella === ultimaPublicacion) return
   const mio = await miComentario($, quien.login)
-  await escribirComentario($, mio, ponerSesion(mio?.comentario ?? null, p, ahoraMs, { ausente }))
+  // Antes de poner la propia, saca las de esta máquina que Claude Code ya no tiene abiertas (v0.14)
+  const podado = mio?.comentario ? podarFantasmas(mio.comentario, p.maquina ?? '', await abiertasEnClaude($, sesion), ahoraMs) : null
+  await escribirComentario($, mio, ponerSesion(podado, p, ahoraMs, { ausente }))
   ultimaPublicacion = huella
 }
 
 // ------------------------------------------------------------------ agentes en paralelo (v0.4)
+
+/**
+ * Id al azar de esta máquina (v0.14): se crea una vez y queda en `$.store`, que comparten todas las
+ * sesiones de la máquina. Se lee cada vez para que, si dos sesiones lo crean a la par, gane el guardado.
+ */
+async function idMaquina($: EngineInterface): Promise<string> {
+  const guardada = await $.store.get('maquina')
+  if (typeof guardada === 'string' && guardada) return guardada
+  const nueva = `${(await $.clock.now()).toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  await $.store.set('maquina', nueva)
+  return nueva
+}
+
+/**
+ * Las sesiones que Claude Code tiene abiertas en esta máquina (`~/.claude/sessions/<pid>.json`, v0.14);
+ * null si no se pudo leer el registro o la sesión `propia` no figura en él.
+ */
+async function abiertasEnClaude($: EngineInterface, propia: string): Promise<Set<string> | null> {
+  const casa = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
+  if (!casa) return null
+  const carpeta = `${casa.replace(/\\/g, '/')}/.claude/sessions`
+  const entradas = await $.fs.list(carpeta).catch(() => null)
+  if (!entradas) return null
+  const archivos = entradas.filter(e => e.kind === 'file' && /^\d+\.json$/.test(e.name))
+  const textos = await Promise.all(archivos.map(e => $.fs.read(`${carpeta}/${e.name}`).then(t => String(t)).catch(() => null)))
+  return sesionesAbiertas(textos, propia)
+}
 
 /** Carpeta donde cada sesión deja su estado en vivo para el widget de escritorio. */
 async function carpetaLocal($: EngineInterface): Promise<string | null> {
