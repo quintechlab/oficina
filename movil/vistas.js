@@ -136,22 +136,21 @@ export function pantallaHoras(conToken) {
 const ICONO_COMPARTIR = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 6.5H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1.5"/><path d="M8 10V1.5M5.5 4 8 1.5 10.5 4"/></svg>'
 
 /**
- * Un campo de token (7.2, puntos 4 y 5): rótulo, campo de contraseña con «Mostrar», ayuda, aviso de
- * token clásico y el error (los dos últimos, vacíos y ocultos hasta que hagan falta).
+ * Un campo de token (7.2, puntos 4 y 5): rótulo, campo de contraseña con «Mostrar», ayuda y el error
+ * (vacío y oculto hasta que haga falta; un token clásico es un error, no un aviso: tokens.js).
  */
 export function campoToken(tipo, { rotulo, ayuda }) {
   const id = `tk-${tipo}`
   return `<div class="campo" data-campo="${tipo}">`
     + `<label class="campo-r mono" for="${id}">${escapar(rotulo)}</label>`
-    + `<div class="campo-c"><input id="${id}" name="${id}" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="github_pat_…" aria-describedby="${id}-ayuda ${id}-aviso ${id}-error">`
+    + `<div class="campo-c"><input id="${id}" name="${id}" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="github_pat_…" aria-describedby="${id}-ayuda ${id}-error">`
     + `<button type="button" class="mostrar" data-accion="mostrar" aria-controls="${id}">Mostrar</button></div>`
     + `<p class="campo-a mono" id="${id}-ayuda">${escapar(ayuda)}</p>`
-    + `<p class="campo-clasico" id="${id}-aviso" hidden>Parece un token clásico. Usá uno fine-grained de solo lectura.</p>`
     + `<p class="campo-e mono" id="${id}-error" hidden></p></div>`
 }
 
-export const AYUDA_EQUIPO = 'Fine-grained · solo oficina-datos · Issues: lectura'
-export const AYUDA_HORAS = 'Tu repositorio privado de horas · Contenido: lectura'
+export const AYUDA_EQUIPO = 'Fine-grained · solo oficina-datos · Issues: lectura. Ponele vencimiento de 30 a 90 días.'
+export const AYUDA_HORAS = 'Fine-grained · tu repositorio privado de horas · Contenido: lectura. Ponele vencimiento de 30 a 90 días.'
 
 /** Configurar, la primera vez (7.2). `instalada`: la app corre desde el inicio del iPhone. */
 export function pantallaConfigurar(instalada) {

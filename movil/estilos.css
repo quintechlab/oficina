@@ -229,7 +229,6 @@ h1[tabindex="-1"]:focus { outline: none }
 .campo-c input[aria-invalid="true"] { border-color: var(--rojo) }
 .mostrar { position: absolute; top: 2px; right: 2px; min-width: 44px; height: 44px; padding: 0 10px; border-radius: 10px; font: 700 .8125rem/1 var(--f); color: var(--crema2) }
 .campo-a { font-size: .6875rem; color: var(--tenue) }
-.campo-clasico { font-size: .8125rem; color: var(--crema2) }
 .campo-e { font-size: .6875rem; color: var(--rojo) }
 .guardar { margin-top: 8px }
 .grupo li.editando { display: block; padding: 14px 16px }

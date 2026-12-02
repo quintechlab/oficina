@@ -17,10 +17,11 @@ export function crearTokens(almacen = almacenPorDefecto()) {
       if (!almacen || !CLAVES[tipo]) return null
       try { return almacen.getItem(CLAVES[tipo]) || null } catch { return null }
     },
-    /** Guarda el token (sin espacios alrededor); vacío lo borra. Devuelve si se pudo. */
+    /** Guarda el token (sin espacios alrededor); vacío lo borra. Solo uno fine-grained. Devuelve si se pudo. */
     guardar(tipo, valor) {
       if (!almacen || !CLAVES[tipo]) return false
       const limpio = String(valor ?? '').trim()
+      if (limpio && errorFormato(limpio)) return false
       try {
         if (limpio) almacen.setItem(CLAVES[tipo], limpio)
         else almacen.removeItem(CLAVES[tipo])
@@ -40,5 +41,17 @@ export function crearTokens(almacen = almacenPorDefecto()) {
 /** Los últimos 4 caracteres, para «guardado · termina en 1234» (7.4). */
 export const ultimos4 = token => String(token ?? '').slice(-4)
 
-/** ¿Parece un token clásico? Aviso, no error (7.2, punto 8). */
-export const pareceClasico = token => !!token && !String(token).startsWith('github_pat_')
+// Solo tokens fine-grained (revisión de seguridad de T2): uno clásico con permiso `repo` da escritura
+// en todos los repositorios si se filtra de localStorage. Reemplaza el aviso de 7.2, punto 8.
+const PREFIJO_FINO = 'github_pat_'
+/** Los clásicos: `ghp_` y los de OAuth o de apps (`gho_`, `ghu_`, `ghs_`, `ghr_`), o 40 hexadecimales (formato viejo). */
+const CLASICO = /^(gh[pousr]_|[0-9a-f]{40}$)/i
+export const ERROR_CLASICO = 'Este es un token clásico. Creá uno fine-grained (empieza con github_pat_) con permiso de solo lectura.'
+export const ERROR_NO_TOKEN = 'Esto no es un token de GitHub. Creá uno fine-grained (empieza con github_pat_) con permiso de solo lectura.'
+
+/** null si el token es fine-grained; si no, el error para mostrar debajo del campo. No consulta a GitHub. */
+export function errorFormato(token) {
+  const limpio = String(token ?? '').trim()
+  if (limpio.startsWith(PREFIJO_FINO)) return null
+  return CLASICO.test(limpio) ? ERROR_CLASICO : ERROR_NO_TOKEN
+}

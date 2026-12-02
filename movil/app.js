@@ -9,7 +9,7 @@ import * as P from './presencia.js'
 import * as L from './lectura.js'
 import * as V from './vistas.js'
 import * as M from './movimiento.js'
-import { crearTokens, ultimos4, pareceClasico } from './tokens.js'
+import { crearTokens, ultimos4, errorFormato } from './tokens.js'
 import { crearFuenteGithub } from './github.js'
 
 const params = new URLSearchParams(location.search)
@@ -30,6 +30,8 @@ const el = {
   golpe: $('.lente-btn .golpe'), badge: $('.lente-btn .badge'), anuncio: $('#anuncio'),
   sec: Object.fromEntries(PESTANAS.map(p => [p, $(`#p-${p}`)])),
 }
+/** La opacidad y la escala de la lente tienen un solo dueño (lente.js): Consultas la apaga siempre. */
+const lente = M.lenteDe(el.lente)
 
 const st = {
   fuente: null, tokens: null, cada: null,
@@ -98,7 +100,7 @@ function abrirApp({ conDatos }) {
   mostrarPestana(pestana, { base: 100 })
   if (st.enlaceDirecto && (ruta.pantalla === 'detalle' || ruta.pantalla === 'ajustes')) abrirEncima(ruta, { animado: false })
   M.asentarBarra(el.pildora, el.boton)
-  if (st.marcada !== 'consultas') M.gota(el.lente)
+  lente.gota()
   if (conDatos) programar({ tipo: 'ok' })
   else leer()
 }
@@ -355,9 +357,9 @@ function marcarPestana(p, animado) {
   }
   if (p === 'consultas') el.boton.setAttribute('aria-current', 'page')
   else el.boton.removeAttribute('aria-current')
-  if (p === 'consultas') { M.lenteVisible(el.lente, false); return }
+  if (p === 'consultas') { lente.mostrar(false); return }
   colocarLente(animado && antes !== 'consultas' && antes !== null)
-  if (antes === 'consultas' || antes === null) M.lenteVisible(el.lente, true)
+  if (antes === 'consultas' || antes === null) lente.mostrar(true)
 }
 
 function colocarLente(animado) {
@@ -393,13 +395,19 @@ async function cambiarPestana(p) {
     cerrarEncima({ animado: false, devolverFoco: false })
     if (p === st.pestana) { marcarPestana(p, false); return }
   }
-  if (p === st.pestana) {
+  // La misma pestaña: solo si ya está a la vista y no hay otro cambio en curso (st.marcada es el destino)
+  if (p === st.pestana && p === st.marcada) {
     scrollTo({ top: 0, behavior: hayMovimiento() ? 'smooth' : 'auto' })
     return
   }
   history.replaceState(null, '', `#/${p}`)
   const turno = ++st.turno
   marcarPestana(p, true)
+  if (p === st.pestana) {
+    // Volvió a la que se estaba yendo antes de que termine el fundido: se queda, y el cambio anterior se descarta
+    M.fundir(el.sec[p])
+    return
+  }
   st.scroll[st.pestana] = scrollY
   await M.sale(el.sec[st.pestana])
   if (turno !== st.turno) return
@@ -547,8 +555,6 @@ function actualizarGuardar(raiz) {
 function alEscribir(e) {
   const input = e.target.closest?.('.campo input')
   if (!input) return
-  const campo = input.closest('.campo')
-  $('.campo-clasico', campo).hidden = !pareceClasico(input.value.trim())
   actualizarGuardar(input.closest('#configurar, #encima'))
 }
 
@@ -605,6 +611,13 @@ async function guardarConfigurar() {
   const horas = valorDe(raiz, 'horas')
   mostrarError(raiz, 'equipo', '')
   mostrarError(raiz, 'horas', '')
+  // Antes de ir a GitHub: solo tokens fine-grained. Un clásico no se prueba ni se guarda (tokens.js)
+  const malos = [['equipo', equipo], ['horas', horas]].filter(([, v]) => v && errorFormato(v))
+  if (malos.length) {
+    for (const [tipo, v] of malos) mostrarError(raiz, tipo, errorFormato(v))
+    $(`#tk-${malos[0][0]}`, raiz)?.focus()
+    return
+  }
   const { r, rh } = await probarConBoton(boton, 'Guardar y ver', async () => {
     const r = await probarEquipo(equipo)
     const rh = r.tipo === 'ok' && horas ? await probarHoras(horas) : null
@@ -628,6 +641,12 @@ async function guardarEnAjustes(tipo, boton) {
   if (st.probando || boton.getAttribute('aria-disabled') === 'true') return
   const token = valorDe(raiz, tipo)
   mostrarError(raiz, tipo, '')
+  const formato = errorFormato(token)
+  if (formato) {
+    mostrarError(raiz, tipo, formato)
+    $(`#tk-${tipo}`, raiz)?.focus()
+    return
+  }
   const r = await probarConBoton(boton, 'Guardar', () => (tipo === 'equipo' ? probarEquipo(token) : probarHoras(token)))
   if (r.tipo !== 'ok') {
     actualizarGuardar(raiz)

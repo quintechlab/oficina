@@ -6,6 +6,7 @@
 
 import { animate, cubicBezier, utils } from '../widget/src/vendor/animejs/anime.esm.min.js'
 import { hayMovimiento } from '../widget/src/tableroMotion.js'
+import { crearLente } from './lente.js'
 
 const EASE = cubicBezier(0.16, 1, 0.3, 1)
 const REBOTE = cubicBezier(0.34, 1.56, 0.64, 1)
@@ -61,18 +62,18 @@ export function moverLente(lente, tab, { animado, desde }) {
   })
 }
 
-/** La lente aparece como una gota al abrir (11.2, a los 620 ms). */
-export function gota(lente) {
-  if (!hayMovimiento()) return
-  utils.set(lente, { scale: 0.5, opacity: 0 })
-  animate(lente, { scale: [0.5, 1], opacity: [0, 1], duration: 450, delay: 620, ease: REBOTE })
-}
-
-/** La lente se apaga cuando Consultas está elegida y vuelve al elegir una pestaña (11.3, punto 5). */
-export function lenteVisible(lente, visible) {
-  const opacidad = visible ? 1 : 0
-  if (!hayMovimiento()) { utils.set(lente, { opacity: opacidad }); return }
-  animate(lente, { opacity: opacidad, duration: SALE_MS, ease: 'linear' })
+/**
+ * La visibilidad de la lente (lente.js) con anime.js: la gota del arranque (11.2, a los 620 ms) y el
+ * apagado con Consultas elegida (11.3, punto 5). Cada cambio cancela la gota u otro fundido en curso,
+ * así una animación con espera nunca vuelve a encender la lente debajo de Consultas.
+ */
+export function lenteDe(el) {
+  return crearLente(el, {
+    animar: (t, p) => animate(t, { ...p, ease: Array.isArray(p.ease) ? cubicBezier(...p.ease) : p.ease }),
+    fijar: (t, p) => utils.set(t, p),
+    cancelar: (t, propiedad) => utils.remove(t, undefined, propiedad),
+    conMovimiento: hayMovimiento,
+  })
 }
 
 /** El contador (11.5): aparece desde escala 0, o late 1 → 1.25 → 1 cuando sube. */

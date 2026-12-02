@@ -12,8 +12,9 @@
 //   ?demo=limite        la primera sale bien y después GitHub pide esperar 25 min
 //   ?demo=token         la primera sale bien y después el token vence (401)
 //   ?demo=llega         a la segunda lectura llega una pregunta nueva en tienda-demo
-//   ?demo=configurar    sin tokens: la pantalla de la primera vez. Al probar, un token con «malo» da
-//                       401, con «ajeno» no ve oficina-datos, con «sinred» falla la red; otro, entra
+//   ?demo=configurar    sin tokens: la pantalla de la primera vez. Solo pasa un token que empiece con
+//                       github_pat_ (ghp_… da el error de token clásico). Con «malo» da 401, con «ajeno»
+//                       no ve oficina-datos, con «sinred» falla la red; otro, entra
 //   &horas              arranca con un token de horas guardado
 //   &cada=4000          lee cada 4 s en vez de 30 (para no esperar en Playwright)
 // Desde la consola: window.__avis.leer() fuerza una lectura.

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { crearTokens, ultimos4, pareceClasico } from '../tokens.js'
+import { crearTokens, ultimos4, errorFormato, ERROR_CLASICO, ERROR_NO_TOKEN } from '../tokens.js'
 
 /** Un almacén como localStorage, en memoria. */
 function almacen() {
@@ -42,9 +42,31 @@ test('si el almacén falla (Safari privado), no se cae', () => {
   assert.equal(nada.leer('equipo'), null)
 })
 
-test('ultimos4 y pareceClasico', () => {
+test('ultimos4', () => {
   assert.equal(ultimos4('github_pat_abcd1234'), '1234')
-  assert.equal(pareceClasico('ghp_abc'), true)
-  assert.equal(pareceClasico('github_pat_abc'), false)
-  assert.equal(pareceClasico(''), false)
+})
+
+// Un token clásico con permiso repo da escritura en todos los repos si se filtra de localStorage:
+// solo se acepta uno fine-grained (empieza con github_pat_).
+test('errorFormato: solo pasa un token fine-grained; un clásico o cualquier otra cosa da su error', () => {
+  assert.equal(errorFormato('github_pat_11ABCDEFG0123456789_abcdef'), null)
+  assert.equal(errorFormato('  github_pat_abc  '), null)
+  assert.equal(ERROR_CLASICO, 'Este es un token clásico. Creá uno fine-grained (empieza con github_pat_) con permiso de solo lectura.')
+  assert.equal(errorFormato('ghp_0123456789abcdefABCDEF0123456789abcd'), ERROR_CLASICO)
+  assert.equal(errorFormato('gho_abc'), ERROR_CLASICO)
+  assert.equal(errorFormato('0123456789abcdef0123456789abcdef01234567'), ERROR_CLASICO)
+  assert.equal(errorFormato('hola'), ERROR_NO_TOKEN)
+  assert.equal(errorFormato('Github_Pat_abc'), ERROR_NO_TOKEN)
+  assert.match(ERROR_NO_TOKEN, /github_pat_/)
+})
+
+test('guardar no guarda un token que no sea fine-grained, y deja el anterior', () => {
+  const a = almacen()
+  const t = crearTokens(a)
+  t.guardar('equipo', 'github_pat_bueno1234')
+  assert.equal(t.guardar('equipo', 'ghp_clasico1234'), false)
+  assert.equal(t.guardar('horas', 'hola'), false)
+  assert.equal(t.leer('equipo'), 'github_pat_bueno1234')
+  assert.equal(t.leer('horas'), null)
+  assert.deepEqual([...a.m.values()], ['github_pat_bueno1234'])
 })
