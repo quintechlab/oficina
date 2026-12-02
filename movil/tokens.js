@@ -12,10 +12,15 @@ function almacenPorDefecto() {
 /** `{ leer, guardar, olvidar }` sobre un almacén con la forma de `localStorage`. Si falla, no se cae. */
 export function crearTokens(almacen = almacenPorDefecto()) {
   return {
-    /** El token de `tipo` ('equipo' u 'horas'), o null. */
+    /**
+     * El token de `tipo` ('equipo' u 'horas'), o null. Uno guardado que no es fine-grained (de una
+     * versión anterior a 7cfe874) da null: nunca sale hacia GitHub y la app vuelve a pedir uno.
+     */
     leer(tipo) {
       if (!almacen || !CLAVES[tipo]) return null
-      try { return almacen.getItem(CLAVES[tipo]) || null } catch { return null }
+      let valor
+      try { valor = almacen.getItem(CLAVES[tipo]) || null } catch { return null }
+      return valor && !errorFormato(valor) ? valor : null
     },
     /** Guarda el token (sin espacios alrededor); vacío lo borra. Solo uno fine-grained. Devuelve si se pudo. */
     guardar(tipo, valor) {
