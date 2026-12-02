@@ -74,6 +74,11 @@ export type Presencia = {
    */
   remoto?: string
   /**
+   * La sesión toma las respuestas que el celular deja en el buzón (Issue #1 de `<login>/avis-privado`):
+   * siempre true. El celular muestra los controles para responder solo en estas sesiones. Desde la v0.16.
+   */
+  respondeCelular?: boolean
+  /**
    * El tiempo que trabajaron los agentes de la sesión (ver `ArchivoHoras`). Va **solo en el archivo
    * local**, como `cwd`: el comentario de GitHub nunca lo lleva. Desde la v0.13.
    */
@@ -175,13 +180,14 @@ export type ItemPregunta = {
 }
 
 /**
- * Respuesta que deja el widget en ~/.claude/oficina/respuestas/<id de la pregunta>.json.
+ * Respuesta que deja el widget en ~/.claude/oficina/respuestas/<id de la pregunta>.json; desde la
+ * v0.16 también la sesión, con lo que llegó del celular al buzón (`origen: 'celular'`).
  * `answers` va por texto de pregunta: una etiqueta, varias separadas por ", " (selección múltiple)
  * o el texto libre de "Otra respuesta", que se marca en `libres`.
  */
 export type RespuestaWidget = {
   v: 1
-  origen: 'widget'
+  origen: 'widget' | 'celular'
   /** Cuándo se tocó la opción (ISO). */
   tocadoEn: string
   answers: Record<string, string>

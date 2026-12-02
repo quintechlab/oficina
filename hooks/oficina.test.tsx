@@ -50,6 +50,11 @@ import {
   vigilarRespuesta,
   carreraConDialogo,
   resultadoDelWidget,
+  MS_ENTRE_LECTURAS,
+  consultaBuzon,
+  respuestaDelBuzon,
+  leerBuzon,
+  MS_ENTRE_CONSULTAS_BUZON,
   idProcesoDesdeResultado,
   procesoDesdeEntrada,
   avisosDeTareas,
@@ -241,6 +246,12 @@ test('un comentario cuenta solo si lo publicó la persona que dice ser', async (
   expect(comentarioDelAutor('sin json', 'campos')).toBe(null)
 })
 
+test('un comentario de presencia cuyo JSON no es un objeto se ignora sin romper la lectura de los demás', async () => {
+  for (const json of ['null', '[]', '5', '"texto"']) {
+    expect(extraerComentario(`<!-- oficina:presencia -->\n\`\`\`json\n${json}\n\`\`\``)).toBe(null)
+  }
+})
+
 test('al volver a publicar, las otras sesiones conservan su último turno, si están en turno y su Remote Control', async () => {
   const ahora = Date.parse(AHORA)
   const otra = presencia({ sesion: 'otra', ultimoTurno: '2026-11-12T16:40:00.000Z', enTurno: true, remoto: 'session_abc123' })
@@ -249,6 +260,19 @@ test('al volver a publicar, las otras sesiones conservan su último turno, si es
   const leido = extraerComentario(envolverComentario(ponerSesion(null, otra, ahora)))
   const despues = extraerComentario(envolverComentario(ponerSesion(leido, propia, ahora)))?.sesiones.find(s => s.sesion === 'otra')
   expect([despues?.ultimoTurno, despues?.enTurno, despues?.remoto]).toEqual(['2026-11-12T16:40:00.000Z', true, 'session_abc123'])
+})
+
+test('al volver a publicar, las otras sesiones conservan que aceptan respuestas del celular (v0.16)', async () => {
+  const ahora = Date.parse(AHORA)
+  const otra = presencia({ sesion: 'otra', respondeCelular: true })
+  const vieja = presencia({ sesion: 'vieja' })
+  const leido = extraerComentario(envolverComentario(ponerSesion(ponerSesion(null, otra, ahora), vieja, ahora)))
+  const despues = extraerComentario(envolverComentario(ponerSesion(leido, presencia({ sesion: 'propia' }), ahora)))?.sesiones
+  expect(despues?.find(s => s.sesion === 'otra')?.respondeCelular).toBe(true)
+  // Una sesión con el mod anterior no lo publica, y un valor que no es true no se inventa
+  expect(despues?.find(s => s.sesion === 'vieja')?.respondeCelular).toBe(undefined)
+  const rara = extraerComentario(envolverComentario(ponerSesion(null, { ...presencia({ sesion: 'rara' }), respondeCelular: 'sí' as never }, ahora)))
+  expect(rara?.sesiones[0]?.respondeCelular).toBe(undefined)
 })
 
 test('se descartan las sesiones de esta máquina que Claude Code ya no tiene abiertas', async () => {
@@ -702,6 +726,120 @@ test('si algo falla después de que ganó el widget, igual se entrega su respues
   expect(r).toEqual({ result: { questions: ['q'], answers: { '¿Qué boceto?': 'Vitrina' } } })
 })
 
+// ------------------------------------------------------------------ responder desde el celular (v0.16)
+
+/** Ejemplo de costura del contrato (odd/tasks/avis-celular.md, S8): el celular usa el mismo en sus tests. */
+const DATOS_CELULAR = {
+  v: 1,
+  origen: 'celular',
+  sesion: 'effad5c8-0678-4b95-9e22-aedd6ad18a6b',
+  pregunta: 'toolu_01AvisCelular',
+  tocadoEn: '2026-12-02T23:30:00.000Z',
+  answers: { '¿Dónde mostramos el precio mayorista?': 'Debajo del precio de lista' },
+  libres: [],
+}
+const cuerpoCelular = (datos: Record<string, unknown>) => '<!-- avis:respuesta -->\n```json\n' + JSON.stringify(datos, null, 2) + '\n```'
+const PREGUNTA_CELULAR: Pregunta = {
+  id: 'toolu_01AvisCelular',
+  agente: null,
+  desde: '2026-12-02T23:29:10.000Z',
+  items: [
+    {
+      pregunta: '¿Dónde mostramos el precio mayorista?',
+      encabezado: 'Precio',
+      multiple: false,
+      opciones: [{ etiqueta: 'Debajo del precio de lista', descripcion: '' }, { etiqueta: 'En una pestaña aparte', descripcion: '' }],
+    },
+  ],
+}
+const OTRA_PREGUNTA: Pregunta = { ...PREGUNTA_CELULAR, id: 'toolu_02Otra', desde: '2026-12-02T23:20:00.000Z' }
+const EN_ESTA_SESION = { login: 'nicoequintana', sesion: DATOS_CELULAR.sesion, pendientes: [PREGUNTA_CELULAR] }
+const comentarioCelular = (extra: { id?: number; datos?: Record<string, unknown>; body?: string; autor?: string } = {}) => ({
+  id: extra.id ?? 501,
+  body: extra.body ?? cuerpoCelular({ ...DATOS_CELULAR, ...extra.datos }),
+  user: { login: extra.autor ?? 'nicoequintana' },
+})
+
+test('respuesta del widget o del celular: el origen celular también se valida igual; otro origen, no', async () => {
+  const answers = { '¿Qué boceto?': 'Vitrina', '¿Qué incluyo?': 'CI' }
+  expect(validarRespuesta(archivo({ origen: 'celular', answers }), PREGUNTA)).toEqual({ answers })
+  expect('error' in validarRespuesta(archivo({ origen: 'otro', answers }), PREGUNTA)).toBe(true)
+  // Las demás reglas siguen: incompleta o vieja no vale, venga de donde venga
+  expect('error' in validarRespuesta(archivo({ origen: 'celular', answers: { '¿Qué boceto?': 'Vitrina' } }), PREGUNTA)).toBe(true)
+  expect('error' in validarRespuesta(archivo({ origen: 'celular', tocadoEn: '2026-11-12T16:58:00.000Z', answers }), PREGUNTA)).toBe(true)
+})
+
+test('celular: el comentario del ejemplo de costura deja el archivo de respuestas de siempre', async () => {
+  const r = respuestaDelBuzon(comentarioCelular(), EN_ESTA_SESION)
+  const esperado = {
+    v: 1,
+    origen: 'celular',
+    tocadoEn: '2026-12-02T23:30:00.000Z',
+    answers: { '¿Dónde mostramos el precio mayorista?': 'Debajo del precio de lista' },
+    libres: [],
+  }
+  expect(r).toEqual({ comentario: 501, pregunta: 'toolu_01AvisCelular', archivo: esperado })
+  // El archivo lleva las claves en el orden del contrato, y la validación de siempre lo acepta
+  const archivoCelular = 'archivo' in r ? r.archivo : null
+  expect(JSON.stringify(archivoCelular)).toBe(JSON.stringify(esperado))
+  expect(validarRespuesta(archivoCelular, PREGUNTA_CELULAR)).toEqual({ answers: esperado.answers })
+})
+
+test('celular: el autor tiene que ser el login propio, sin distinguir mayúsculas', async () => {
+  expect('archivo' in respuestaDelBuzon(comentarioCelular({ autor: 'NicoEQuintana' }), EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon(comentarioCelular({ autor: 'NCsolucionesdigitales' }), EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon({ id: 501, body: cuerpoCelular(DATOS_CELULAR) }, EN_ESTA_SESION)).toBe(true)
+})
+
+test('celular: un comentario para otra sesión o para una pregunta que no está pendiente se descarta', async () => {
+  expect('error' in respuestaDelBuzon(comentarioCelular({ datos: { sesion: 'otra-sesion' } }), EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon(comentarioCelular({ datos: { pregunta: 'toolu_99Desconocida' } }), EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon(comentarioCelular(), { ...EN_ESTA_SESION, pendientes: [] })).toBe(true)
+})
+
+test('celular: sin la marca, con JSON roto o con otro formato, el comentario se descarta', async () => {
+  const roto = '<!-- avis:respuesta -->\n```json\n{ "v": 1, "origen": "celular",\n```'
+  expect('error' in respuestaDelBuzon(comentarioCelular({ body: roto }), EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon(comentarioCelular({ body: cuerpoCelular(DATOS_CELULAR).replace('<!-- avis:respuesta -->', '') }), EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon(comentarioCelular({ body: 'Respondo: Debajo del precio de lista' }), EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon(comentarioCelular({ datos: { v: 2 } }), EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon(comentarioCelular({ datos: { origen: 'widget' } }), EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon(comentarioCelular({ datos: { answers: 'Debajo del precio de lista' } }), EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon({ id: 'x', body: cuerpoCelular(DATOS_CELULAR), user: { login: 'nicoequintana' } }, EN_ESTA_SESION)).toBe(true)
+  expect('error' in respuestaDelBuzon(null, EN_ESTA_SESION)).toBe(true)
+})
+
+test('celular: de la lista del buzón se aplica cada comentario una sola vez, el último por pregunta', async () => {
+  const t = { ...EN_ESTA_SESION, pendientes: [PREGUNTA_CELULAR, OTRA_PREGUNTA] }
+  const lista = [
+    comentarioCelular({ id: 1, autor: 'NCsolucionesdigitales' }),
+    comentarioCelular({ id: 2, datos: { answers: { '¿Dónde mostramos el precio mayorista?': 'En una pestaña aparte' } } }),
+    comentarioCelular({ id: 3 }),
+    comentarioCelular({ id: 4, datos: { pregunta: 'toolu_02Otra' } }),
+    comentarioCelular({ id: 5, datos: { sesion: 'otra-sesion' } }),
+  ]
+  const r = leerBuzon(lista, t, new Set())
+  // Dos respuestas a la misma pregunta: vale la última que se mandó, y las dos quedan para borrar
+  expect(r.aplicar.map(a => [a.pregunta, a.comentarios, a.archivo.answers['¿Dónde mostramos el precio mayorista?']])).toEqual([
+    ['toolu_01AvisCelular', [2, 3], 'Debajo del precio de lista'],
+    ['toolu_02Otra', [4], 'Debajo del precio de lista'],
+  ])
+  expect(r.descartados).toEqual([1, 5])
+  // Lo que ya se vio no vuelve: ni lo aplicado ni lo descartado
+  expect(leerBuzon(lista, t, new Set([1, 2, 3, 4, 5]))).toEqual({ aplicar: [], descartados: [] })
+  // Una respuesta que no es una lista no rompe
+  expect(leerBuzon({ message: 'Not Found' }, t, new Set())).toEqual({ aplicar: [], descartados: [] })
+})
+
+test('celular: la consulta del buzón pide los comentarios desde la pregunta pendiente más vieja', async () => {
+  expect(consultaBuzon('nicoequintana', [PREGUNTA_CELULAR, OTRA_PREGUNTA])).toBe(
+    `repos/nicoequintana/avis-privado/issues/1/comments?since=${encodeURIComponent('2026-12-02T23:20:00.000Z')}&per_page=100`,
+  )
+  // Sin preguntas pendientes no hay nada que consultar; un login que no es de GitHub no arma una ruta
+  expect(consultaBuzon('nicoequintana', [])).toBe(null)
+  expect(consultaBuzon('../otro/repo', [PREGUNTA_CELULAR])).toBe(null)
+})
+
 test('/avis y /oficina (el nombre anterior) responden lo mismo', async ($, on) => {
   on('store.get', () => ({ value: undefined }))
   const avis = await $.command.run({ command: 'avis', args: 'ayuda' } as never) as { text?: string }
@@ -929,6 +1067,10 @@ async function abrirSesion(
     registro?: string[]
     /** El id de Remote Control de la sesión propia en el registro (`bridgeSessionId`). */
     puente?: string
+    /** El buzón del celular (`nicoequintana/avis-privado`, Issue #1): lo que contesta cada consulta. */
+    buzon?: () => { comentarios: unknown[] } | { error: string }
+    /** Borrar un comentario del buzón falla. */
+    borrarFalla?: boolean
   } = {},
 ) {
   const reloj = mock.clock(on, { now: ARRANQUE })
@@ -968,9 +1110,22 @@ async function abrirSesion(
   const rama = opciones.rama
   on('session.repo', () => ({ value: rama ? { root: 'C:/proyectos/demo', remote: 'git@github.com:quintechlab/demo.git' } : null }) as never)
   const comentarios: string[] = []
+  /** Cada consulta al buzón del celular y cada comentario borrado (la ruta de `gh api`). */
+  const consultasBuzon: string[] = []
+  const borrados: string[] = []
   on('process.run', (_, e) => {
     if (rama && e.argv[0] === 'git') {
       return { value: { exitCode: 0, stdout: e.argv.includes('branch') ? `${rama()}\n` : '', stderr: '' } } as never
+    }
+    const rutaBuzon = e.argv.find(a => a.includes('/avis-privado/'))
+    if (rutaBuzon && opciones.buzon) {
+      if (e.argv.includes('DELETE')) {
+        borrados.push(rutaBuzon)
+        return { value: opciones.borrarFalla ? { exitCode: 1, stdout: '', stderr: 'HTTP 502' } : { exitCode: 0, stdout: '', stderr: '' } } as never
+      }
+      consultasBuzon.push(rutaBuzon)
+      const r = opciones.buzon()
+      return { value: 'error' in r ? { exitCode: 1, stdout: '', stderr: r.error } : { exitCode: 0, stdout: JSON.stringify(r.comentarios), stderr: '' } } as never
     }
     if (!opciones.conGh) return { value: { exitCode: 1, stdout: '', stderr: 'sin gh en la prueba' } } as never
     // Quién soy, cuando la store no lo tiene
@@ -1027,6 +1182,8 @@ async function abrirSesion(
     archivos,
     guardadosStore,
     comentarios,
+    consultasBuzon,
+    borrados,
     escrituras,
     lecturas,
     enviados,
@@ -1722,4 +1879,127 @@ test('el tiempo trabajado nunca viaja en el comentario de GitHub', async ($, on)
   expect(s.presencia()?.trabajado).toEqual({ ms: 60000, desde: null })
   expect(s.comentarios.length > 0).toBe(true)
   for (const cuerpo of s.comentarios) expect(cuerpo.includes('trabajado')).toBe(false)
+})
+
+// ------------------------------------------------------------------ el buzón del celular en una sesión (v0.16)
+
+const PREGUNTAS_CELULAR = [
+  {
+    question: '¿Dónde mostramos el precio mayorista?',
+    header: 'Precio',
+    multiSelect: false,
+    options: [{ label: 'Debajo del precio de lista', description: '' }, { label: 'En una pestaña aparte', description: '' }],
+  },
+]
+const RUTA_RESPUESTA = 'C:/Users/prueba/.claude/oficina/respuestas/toolu_01AvisCelular.json'
+
+/** Claude pregunta en la sesión; el diálogo de Claude queda abierto (nadie lo contesta). */
+function preguntarEnSesion($: Engine, id = 'toolu_01AvisCelular') {
+  let contestada = false
+  const llamada = $.tool.call({ tool: 'AskUserQuestion', tool_use_id: id, questions: PREGUNTAS_CELULAR } as never).then(r => {
+    contestada = true
+    return r
+  })
+  return { llamada, contestada: () => contestada }
+}
+
+function dialogoAbierto(on: On) {
+  on('tool.check', () => ({ decision: 'allow' }))
+  on('tool.call', { tool: 'AskUserQuestion' }, () => new Promise(() => undefined) as never)
+}
+
+test('la entrada de la sesión dice que acepta respuestas del celular (v0.16)', async ($, on) => {
+  const s = await abrirSesion($, on, { conGh: true })
+  await s.reloj.advance(15000)
+  expect(s.presencia()?.respondeCelular).toBe(true)
+  const propia = extraerComentario(s.comentarios.at(-1) ?? '')?.sesiones.find(x => x.sesion === SESION)
+  expect(propia?.respondeCelular).toBe(true)
+})
+
+test('celular: la respuesta del buzón llega a Claude como la del widget, el comentario se borra y la consulta para', async ($, on) => {
+  dialogoAbierto(on)
+  let lista: unknown[] = []
+  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: lista }) })
+  const q = preguntarEnSesion($)
+  await s.reloj.settle()
+  const desde = enIso(s.reloj.now())
+  lista = [comentarioCelular({ id: 77, datos: { sesion: SESION, tocadoEn: enIso(s.reloj.now() + 3000) } })]
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON + MS_ENTRE_LECTURAS)
+  expect(q.contestada()).toBe(true)
+  expect(await q.llamada).toEqual({ result: { questions: PREGUNTAS_CELULAR, answers: { '¿Dónde mostramos el precio mayorista?': 'Debajo del precio de lista' } } })
+  expect(s.consultasBuzon[0]).toBe(`repos/nicoequintana/avis-privado/issues/1/comments?since=${encodeURIComponent(desde)}&per_page=100`)
+  await s.reloj.settle()
+  // El archivo de respuestas se usó como el del widget: escrito por el buzón y marcado consumido
+  expect(s.escrituras.filter(r => r === RUTA_RESPUESTA).length).toBe(2)
+  expect(JSON.parse(s.archivos.get(RUTA_RESPUESTA) ?? 'null')?.consumida).toBe(true)
+  expect(s.borrados).toEqual(['repos/nicoequintana/avis-privado/issues/comments/77'])
+  // Sin preguntas pendientes no se consulta más
+  const consultas = s.consultasBuzon.length
+  await s.reloj.advance(60000)
+  expect(s.consultasBuzon.length).toBe(consultas)
+})
+
+test('celular: si no se puede borrar el comentario, la respuesta igual llega y no se reintenta', async ($, on) => {
+  dialogoAbierto(on)
+  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: [comentarioCelular({ id: 79, datos: { sesion: SESION, tocadoEn: enIso(ARRANQUE + 60000) } })] }), borrarFalla: true })
+  const q = preguntarEnSesion($)
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON + MS_ENTRE_LECTURAS)
+  expect(q.contestada()).toBe(true)
+  await s.reloj.advance(60000)
+  expect(s.borrados.length).toBe(1)
+})
+
+test('celular: un comentario se aplica una sola vez; si la respuesta no vale, la pregunta sigue esperando a la persona', async ($, on) => {
+  dialogoAbierto(on)
+  const datos = { sesion: SESION, tocadoEn: enIso(ARRANQUE + 60000), answers: { '¿Dónde mostramos el precio mayorista?': 'Arriba de todo' } }
+  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: [comentarioCelular({ id: 78, datos })] }) })
+  const q = preguntarEnSesion($)
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 3 + MS_ENTRE_LECTURAS)
+  expect(s.consultasBuzon.length).toBe(3)
+  // Tres consultas traen el mismo comentario: se escribe una sola vez
+  expect(s.escrituras.filter(r => r === RUTA_RESPUESTA).length).toBe(1)
+  expect(JSON.parse(s.archivos.get(RUTA_RESPUESTA) ?? 'null')).toEqual({ v: 1, origen: 'celular', tocadoEn: datos.tocadoEn, answers: datos.answers, libres: [] })
+  // Una opción que no existe no decide por la persona: el diálogo de Claude sigue abierto
+  expect(q.contestada()).toBe(false)
+  expect(s.borrados).toEqual([])
+})
+
+test('celular: un comentario de otra persona o para otra sesión nunca llega al archivo de respuestas', async ($, on) => {
+  dialogoAbierto(on)
+  const tocadoEn = enIso(ARRANQUE + 60000)
+  const lista = [comentarioCelular({ id: 80, autor: 'NCsolucionesdigitales', datos: { sesion: SESION, tocadoEn } }), comentarioCelular({ id: 81, datos: { tocadoEn } })]
+  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: lista }) })
+  const q = preguntarEnSesion($)
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 2 + MS_ENTRE_LECTURAS)
+  expect(s.consultasBuzon.length).toBe(2)
+  expect(s.escrituras.includes(RUTA_RESPUESTA)).toBe(false)
+  expect(q.contestada()).toBe(false)
+  expect(s.borrados).toEqual([])
+})
+
+test('celular: sin acceso al buzón (404) deja de consultar hasta la próxima pregunta', async ($, on) => {
+  dialogoAbierto(on)
+  const s = await abrirSesion($, on, { buzon: () => ({ error: 'gh: Not Found (HTTP 404)' }) })
+  preguntarEnSesion($, 'toolu_q1')
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON)
+  expect(s.consultasBuzon.length).toBe(1)
+  await s.reloj.advance(60000)
+  expect(s.consultasBuzon.length).toBe(1)
+  // Una pregunta nueva vuelve a probar
+  preguntarEnSesion($, 'toolu_q2')
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON)
+  expect(s.consultasBuzon.length).toBe(2)
+  await s.reloj.advance(60000)
+  expect(s.consultasBuzon.length).toBe(2)
+})
+
+test('celular: al terminar la sesión deja de consultar el buzón', async ($, on) => {
+  dialogoAbierto(on)
+  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: [] }) })
+  preguntarEnSesion($)
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON)
+  expect(s.consultasBuzon.length).toBe(1)
+  await s.terminarSesion('logout', SESION)
+  await s.reloj.advance(60000)
+  expect(s.consultasBuzon.length).toBe(1)
 })

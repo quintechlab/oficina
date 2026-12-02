@@ -97,6 +97,8 @@ function normalizar(d: Partial<Presencia>, sesionPorDefecto: string): Presencia 
     ...(typeof d.ultimoTurno === 'string' ? { ultimoTurno: d.ultimoTurno } : {}),
     // Campo de la v0.15
     ...(typeof d.remoto === 'string' && FORMA_REMOTO.test(d.remoto) ? { remoto: d.remoto } : {}),
+    // Campo de la v0.16: el celular ofrece responder solo a las sesiones que lo publican
+    ...(d.respondeCelular === true ? { respondeCelular: true } : {}),
   }
 }
 
@@ -139,6 +141,22 @@ function esPregunta(p: unknown): p is Pregunta {
   return !!q && typeof q.id === 'string' && typeof q.desde === 'string' && Array.isArray(q.items)
 }
 
+/**
+ * El objeto del bloque ```json de un comentario que lleva la `marca`; null si no la lleva, si no hay
+ * bloque o si su JSON no es un objeto. Lo usan la presencia y el buzón del celular (v0.16).
+ */
+function jsonConMarca(cuerpo: string | null | undefined, marca: string): Record<string, unknown> | null {
+  if (!cuerpo || !cuerpo.includes(marca)) return null
+  const json = /```json\s*\r?\n([\s\S]*?)\r?\n\s*```/.exec(cuerpo)?.[1]
+  if (!json) return null
+  try {
+    const d: unknown = JSON.parse(json)
+    return d && typeof d === 'object' && !Array.isArray(d) ? (d as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
 export function envolverComentario(c: ComentarioPresencia): string {
   return `${MARCA}\n\`\`\`json\n${JSON.stringify(c, null, 2)}\n\`\`\``
 }
@@ -158,15 +176,8 @@ export function comentarioDelAutor(cuerpo: string | null | undefined, autor: str
  * estado, versiones 0.1 y 0.2) se lee como una única sesión, así nadie desaparece al actualizar.
  */
 export function extraerComentario(cuerpo: string | null | undefined): ComentarioPresencia | null {
-  if (!cuerpo || !cuerpo.includes(MARCA)) return null
-  const json = /```json\s*\r?\n([\s\S]*?)\r?\n\s*```/.exec(cuerpo)?.[1]
-  if (!json) return null
-  let d: Record<string, unknown>
-  try {
-    d = JSON.parse(json) as Record<string, unknown>
-  } catch {
-    return null
-  }
+  const d = jsonConMarca(cuerpo, MARCA)
+  if (!d) return null
   if (d.v === 2 && typeof d.usuario === 'string' && Array.isArray(d.sesiones)) {
     const sesiones = (d.sesiones as Array<Partial<Presencia>>)
       .map((s, i) => normalizar(s ?? {}, `s${i}`))
@@ -747,14 +758,15 @@ function sonEtiquetas(valor: string, etiquetas: readonly string[], usadas: Reado
 }
 
 /**
- * Valida el archivo que dejó el widget antes de entregarle algo al modelo. Solo vale si responde
- * todas las preguntas de esta llamada, con opciones que existen (o texto libre marcado en
- * `libres`), y si se tocó después de que se hizo la pregunta. Cualquier otra cosa se ignora.
+ * Valida el archivo que dejó el widget (o, desde la v0.16, el buzón del celular) antes de entregarle
+ * algo al modelo. Solo vale si responde todas las preguntas de esta llamada, con opciones que existen
+ * (o texto libre marcado en `libres`), y si se tocó después de que se hizo la pregunta. Cualquier
+ * otra cosa se ignora.
  */
 export function validarRespuesta(datos: unknown, pregunta: Pregunta): { answers: Record<string, string> } | { error: string } {
   if (!datos || typeof datos !== 'object') return { error: 'no es un objeto' }
   const d = datos as Partial<RespuestaWidget>
-  if (d.v !== 1 || d.origen !== 'widget') return { error: 'formato desconocido' }
+  if (d.v !== 1 || (d.origen !== 'widget' && d.origen !== 'celular')) return { error: 'formato desconocido' }
   if (typeof d.tocadoEn !== 'string' || !(Date.parse(d.tocadoEn) >= Date.parse(pregunta.desde))) return { error: 'anterior a la pregunta' }
   if (!d.answers || typeof d.answers !== 'object') return { error: 'sin respuestas' }
   const libres = new Set(Array.isArray(d.libres) ? d.libres.filter(l => typeof l === 'string') : [])
@@ -851,6 +863,93 @@ export async function resultadoDelWidget(
     // El widget ve el archivo sin marcar y lo borra; la respuesta igual llega al modelo
   }
   return { result: { questions, answers } }
+}
+
+// ------------------------------------------------------------------ responder desde el celular (v0.16)
+
+/** Marca de un comentario del buzón del celular (Issue #1 de `<login>/avis-privado`). */
+export const MARCA_RESPUESTA = '<!-- avis:respuesta -->'
+/** El repo privado de la cuenta personal que hace de buzón (el mismo de las horas) y su Issue «Respuestas». */
+export const REPO_BUZON = 'avis-privado'
+export const ISSUE_BUZON = 1
+/** Cada cuánto la sesión con preguntas pendientes mira el buzón. */
+export const MS_ENTRE_CONSULTAS_BUZON = 10000
+/** Un login de GitHub: lo único que entra en la ruta del buzón. */
+const FORMA_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
+
+/** Para qué sesión se lee el buzón: el login propio, el id de la sesión y sus preguntas pendientes. */
+export type DestinoBuzon = { login: string; sesion: string; pendientes: readonly Pregunta[] }
+
+/** Una respuesta del celular lista para el archivo `respuestas/<pregunta>.json`. */
+export type RespuestaBuzon = { comentario: number; pregunta: string; archivo: RespuestaWidget }
+
+/**
+ * La ruta de `gh api` con los comentarios del buzón desde la pregunta pendiente más vieja; null sin
+ * preguntas pendientes o si `login` no tiene la forma de un login de GitHub.
+ */
+export function consultaBuzon(login: string, pendientes: readonly Pregunta[]): string | null {
+  if (!FORMA_LOGIN.test(login)) return null
+  const desde = pendientes.map(p => p.desde).filter(d => !Number.isNaN(Date.parse(d))).sort((a, b) => Date.parse(a) - Date.parse(b))[0]
+  if (!desde) return null
+  return `repos/${login}/${REPO_BUZON}/issues/${ISSUE_BUZON}/comments?since=${encodeURIComponent(desde)}&per_page=100`
+}
+
+/** La ruta de `gh api -X DELETE` de un comentario del buzón; null si el login o el id no son válidos. */
+export function rutaComentarioBuzon(login: string, id: number): string | null {
+  if (!FORMA_LOGIN.test(login) || !Number.isSafeInteger(id) || id <= 0) return null
+  return `repos/${login}/${REPO_BUZON}/issues/comments/${id}`
+}
+
+/**
+ * La respuesta que trae un comentario del buzón, si es para esta sesión. Vale solo si lo escribió el
+ * login propio (sin distinguir mayúsculas: el repo es privado, pero cada uno publica solo lo suyo),
+ * lleva la marca y un bloque JSON `{ v: 1, origen: 'celular', sesion, pregunta, tocadoEn, answers,
+ * libres }`, con `sesion` = esta sesión y `pregunta` = una pendiente. Qué responde lo decide después
+ * `validarRespuesta`, como con el widget: acá no se elige nada.
+ */
+export function respuestaDelBuzon(comentario: unknown, t: DestinoBuzon): RespuestaBuzon | { error: string } {
+  const c = comentario as { id?: unknown; body?: unknown; user?: { login?: unknown } | null } | null
+  if (!c || typeof c !== 'object' || typeof c.id !== 'number' || !Number.isSafeInteger(c.id) || c.id <= 0) return { error: 'no es un comentario' }
+  const autor = c.user?.login
+  if (typeof autor !== 'string' || autor.toLowerCase() !== t.login.toLowerCase()) return { error: 'de otra persona' }
+  const d = jsonConMarca(typeof c.body === 'string' ? c.body : null, MARCA_RESPUESTA)
+  if (!d || d.v !== 1 || d.origen !== 'celular') return { error: 'formato desconocido' }
+  if (d.sesion !== t.sesion) return { error: 'de otra sesión' }
+  const pregunta = t.pendientes.find(p => p.id === d.pregunta)
+  if (!pregunta) return { error: 'pregunta que no está pendiente' }
+  if (typeof d.tocadoEn !== 'string' || !d.answers || typeof d.answers !== 'object' || Array.isArray(d.answers)) return { error: 'sin respuestas' }
+  const libres = Array.isArray(d.libres) ? d.libres.filter((l): l is string => typeof l === 'string') : []
+  return {
+    comentario: c.id,
+    pregunta: pregunta.id,
+    archivo: { v: 1, origen: 'celular', tocadoEn: d.tocadoEn, answers: d.answers as Record<string, string>, libres },
+  }
+}
+
+/**
+ * Lo que hay que aplicar de una consulta al buzón. Cada comentario se mira una sola vez (`vistos`):
+ * los que no valen van a `descartados`; de los que valen, por pregunta, el último que llegó (la
+ * persona cambió de idea), con los ids de todos para borrarlos después.
+ */
+export function leerBuzon(
+  lista: unknown,
+  t: DestinoBuzon,
+  vistos: ReadonlySet<number>,
+): { aplicar: Array<{ pregunta: string; archivo: RespuestaWidget; comentarios: number[] }>; descartados: number[] } {
+  const porPregunta = new Map<string, { pregunta: string; archivo: RespuestaWidget; comentarios: number[] }>()
+  const descartados: number[] = []
+  for (const c of Array.isArray(lista) ? lista : []) {
+    const id = (c as { id?: unknown } | null)?.id
+    if (typeof id === 'number' && vistos.has(id)) continue
+    const r = respuestaDelBuzon(c, t)
+    if ('error' in r) {
+      if (typeof id === 'number') descartados.push(id)
+      continue
+    }
+    const previa = porPregunta.get(r.pregunta)
+    porPregunta.set(r.pregunta, { pregunta: r.pregunta, archivo: r.archivo, comentarios: [...(previa?.comentarios ?? []), r.comentario] })
+  }
+  return { aplicar: [...porPregunta.values()], descartados }
 }
 
 // ------------------------------------------------------------------ órdenes del widget (v0.10)

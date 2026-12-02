@@ -26,6 +26,10 @@ import {
   ordenConsumida,
   MS_ENTRE_ORDENES,
   vigilarRespuesta,
+  consultaBuzon,
+  leerBuzon,
+  rutaComentarioBuzon,
+  MS_ENTRE_CONSULTAS_BUZON,
   nombreSubagente,
   subagentesEnCurso,
   anotarPaso,
@@ -157,6 +161,15 @@ const llamadas = new Map<string, Llamada>()
 const permisos = new Map<string, PedidoPermiso & { id: string }>()
 /** Las mediciones y escrituras de horas van de a una, en orden. */
 let colaHoras: Promise<unknown> = Promise.resolve()
+// Buzón del celular (v0.16): las respuestas que el celular deja en el Issue #1 de <login>/avis-privado
+let vigilandoBuzon = false
+let timerBuzon: Timer | null = null
+/** El buzón no respondió (sin repo, sin acceso, gh falló): no se consulta hasta la próxima pregunta. */
+let buzonSinAcceso = false
+/** Ids de comentarios del buzón ya mirados: ninguno se aplica dos veces. */
+const comentariosVistos = new Set<number>()
+/** Por pregunta, los comentarios del buzón que se escribieron en su archivo: se borran cuando termina. */
+const comentariosAplicados = new Map<string, { login: string; ids: number[] }>()
 
 // ------------------------------------------------------------------ gh
 async function gh($: EngineInterface, args: readonly string[], cwd?: string): Promise<string> {
@@ -321,6 +334,8 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
     preguntas: [...preguntas.values()],
     // Desde la v0.5 el widget puede responder las preguntas de esta sesión
     puedeResponder: true,
+    // Desde la v0.16 también el celular, por el buzón (Issue #1 de <login>/avis-privado)
+    respondeCelular: true,
     // Desde la v0.6: los procesos en segundo plano que la sesión espera (los de más de 2 h se olvidan)
     procesos: podarVivos(ahoraMs),
     // Desde la v0.8: con qué otras sesiones habla (nunca qué se dicen)
@@ -397,7 +412,6 @@ async function carpetaLocal($: EngineInterface): Promise<string | null> {
   return casa ? `${casa.replace(/\\/g, '/')}/.claude/oficina/sesiones` : null
 }
 
-/** Archivo donde el widget deja la respuesta a una pregunta (`respuestas/<id de la pregunta>.json`). */
 /**
  * Un mensaje que llegó de otra sesión (v0.8): si trae la marca de Avis, anota la conversación,
  * publica sin esperar al debounce (el widget hace cruzar el mensaje cuando lo ve) y devuelve el texto
@@ -415,6 +429,7 @@ async function recibirMarca($: EngineInterface, texto: string): Promise<string |
   return marca.texto
 }
 
+/** Archivo donde el widget deja la respuesta a una pregunta (`respuestas/<id de la pregunta>.json`). */
 async function rutaRespuesta($: EngineInterface, id: string): Promise<string | null> {
   const carpeta = await carpetaLocal($)
   if (!carpeta || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return null
@@ -428,6 +443,96 @@ function esperarCortable($: EngineInterface, ms: number, senal: AbortSignal): Pr
     const t = $.clock.after(ms, () => resolver())
     senal.addEventListener('abort', () => { t.cancel(); resolver() }, { once: true })
   })
+}
+
+// ------------------------------------------------------------------ buzón del celular (v0.16)
+
+/** Sube con cada vigilancia nueva: una consulta de una vigilancia anterior que vuelve tarde no sigue. */
+let rondaBuzon = 0
+
+/**
+ * Mira el buzón cada 10 s mientras la sesión tiene preguntas pendientes. Si falla (sin repo, sin
+ * acceso o sin gh), para hasta la próxima pregunta y lo anota una sola vez: nunca avisa en bucle.
+ */
+function vigilarBuzon($: EngineInterface): void {
+  if (vigilandoBuzon || buzonSinAcceso) return
+  vigilandoBuzon = true
+  const ronda = ++rondaBuzon
+  const vuelta = (): void => {
+    if (!vigilandoBuzon || ronda !== rondaBuzon) return
+    try {
+      timerBuzon = $.clock.after(MS_ENTRE_CONSULTAS_BUZON, () => {
+        timerBuzon = null
+        void revisarBuzon($).then(
+          sigue => {
+            if (ronda !== rondaBuzon) return
+            if (sigue) vuelta()
+            else dejarDeVigilarBuzon()
+          },
+          err => {
+            if (ronda !== rondaBuzon) return
+            buzonSinAcceso = true
+            dejarDeVigilarBuzon()
+            try {
+              $.ui.log(`oficina: el buzón del celular no respondió (${err instanceof Error ? err.message : String(err)}); se vuelve a mirar con la próxima pregunta`, { to: 'debug' })
+            } catch {
+              // Registrar nunca rompe la sesión
+            }
+          },
+        )
+      })
+    } catch {
+      vigilandoBuzon = false
+    }
+  }
+  vuelta()
+}
+
+function dejarDeVigilarBuzon(): void {
+  vigilandoBuzon = false
+  timerBuzon?.cancel()
+  timerBuzon = null
+}
+
+/**
+ * Una consulta al buzón: lo que el celular respondió a una pregunta pendiente de esta sesión se
+ * escribe en `respuestas/<pregunta>.json`, y la vigilancia de siempre (`vigilarRespuesta`) decide si
+ * vale. Dice si hay que seguir mirando; tira si gh falla.
+ */
+async function revisarBuzon($: EngineInterface): Promise<boolean> {
+  if (preguntas.size === 0) return false
+  const quien = await obtenerYo($)
+  const ruta = consultaBuzon(quien.login, [...preguntas.values()])
+  if (!ruta) return false
+  const lista = await ghJson<unknown>($, ['api', ruta])
+  const sesion = await $.session.id()
+  // Las pendientes de después de la consulta: una pregunta que terminó mientras gh tardaba ya no se responde
+  const { aplicar, descartados } = leerBuzon(lista, { login: quien.login, sesion, pendientes: [...preguntas.values()] }, comentariosVistos)
+  for (const id of descartados) comentariosVistos.add(id)
+  for (const a of aplicar) {
+    const archivo = await rutaRespuesta($, a.pregunta)
+    if (!archivo || !preguntas.has(a.pregunta)) continue
+    // Se anotan antes de escribir: si la pregunta termina durante la escritura, igual se borran
+    const previos = comentariosAplicados.get(a.pregunta)?.ids ?? []
+    comentariosAplicados.set(a.pregunta, { login: quien.login, ids: [...new Set([...previos, ...a.comentarios])] })
+    const escrito = await $.fs.write(archivo, JSON.stringify(a.archivo)).then(
+      () => true,
+      () => false,
+    )
+    // Si no se pudo escribir, la próxima consulta lo vuelve a intentar
+    if (escrito) for (const id of a.comentarios) comentariosVistos.add(id)
+  }
+  return preguntas.size > 0
+}
+
+/** Borra del buzón los comentarios que se escribieron para `pregunta`, que ya terminó; si falla, sigue. */
+function borrarDelBuzon($: EngineInterface, pregunta: string): void {
+  const aplicados = comentariosAplicados.get(pregunta)
+  comentariosAplicados.delete(pregunta)
+  for (const id of aplicados?.ids ?? []) {
+    const ruta = rutaComentarioBuzon(aplicados?.login ?? '', id)
+    if (ruta) void gh($, ['api', '-X', 'DELETE', ruta]).catch(() => undefined)
+  }
 }
 
 // ------------------------------------------------------------------ órdenes del widget (v0.10)
@@ -1142,6 +1247,9 @@ export const register: Register = (on, options) => {
       // Una pregunta no espera al debounce: es lo que más importa ver a tiempo
       preguntas.set(pregunta.id, pregunta)
       cola = cola.then(() => publicar($)).catch(() => undefined)
+      // v0.16: el celular la puede responder por el buzón; una pregunta nueva vuelve a probar si antes falló
+      buzonSinAcceso = false
+      vigilarBuzon($)
     } else if (e.agentId === undefined) {
       publicarPronto($)
     }
@@ -1174,6 +1282,9 @@ export const register: Register = (on, options) => {
       if (pregunta) {
         preguntas.delete(pregunta.id)
         cola = cola.then(() => publicar($)).catch(() => undefined)
+        // v0.16: lo que el celular dejó para esta pregunta ya no sirve; sin preguntas, el buzón no se mira
+        borrarDelBuzon($, pregunta.id)
+        if (preguntas.size === 0) dejarDeVigilarBuzon()
       }
       // Terminó (o se negó) la llamada: ya no espera permiso ni corre
       if (idLlamada) {
@@ -1284,6 +1395,8 @@ export const register: Register = (on, options) => {
     // y la vigilancia sigue con ese, desde cero; cualquier otro fin la para
     turnoEnCurso = null
     enCola = 0
+    // v0.16: el buzón del celular se vuelve a mirar con la próxima pregunta
+    dejarDeVigilarBuzon()
     if (e.reason === 'clear' || e.reason === 'resume') arranqueOrdenesMs = await $.clock.now().catch(() => arranqueOrdenesMs)
     else dejarDeVigilarOrdenes()
     return next(e)
