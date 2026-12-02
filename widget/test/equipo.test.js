@@ -82,3 +82,23 @@ test('compañeros sin saber quién sos: se muestran todos', () => {
   const c = { usuario: 'nicoequintana', cuerpo: envolver(sesion({ usuario: 'nicoequintana', nombre: 'Quintana' })) }
   assert.equal(companeros([c], null, AHORA).length, 1)
 })
+
+test('conserva los procesos, el último turno, si está en turno y el id de Remote Control de cada sesión', () => {
+  const c = extraerComentario(envolver({
+    v: 2, usuario: 'NCsolucionesdigitales', nombre: 'Campos', ausente: false, actualizado: hace(MIN),
+    sesiones: [
+      sesion({
+        procesos: [{ id: 'b1', descripcion: 'npm run dev', desde: hace(5 * MIN) }, { id: 'roto' }],
+        ultimoTurno: hace(25 * MIN), enTurno: false, remoto: 'session_01PMQw9C6YEs8E7o9FR8S287',
+      }),
+      // Un id con otra forma no arma enlaces: se descarta, igual que en el mod
+      sesion({ sesion: 's2', remoto: 'javascript:alert(1)', enTurno: 'si', ultimoTurno: 7, procesos: 'x' }),
+    ],
+  }))
+  const [a, b] = c.sesiones
+  assert.deepEqual(a.procesos, [{ id: 'b1', descripcion: 'npm run dev', desde: hace(5 * MIN) }])
+  assert.equal(a.ultimoTurno, hace(25 * MIN))
+  assert.equal(a.enTurno, false)
+  assert.equal(a.remoto, 'session_01PMQw9C6YEs8E7o9FR8S287')
+  for (const campo of ['procesos', 'ultimoTurno', 'enTurno', 'remoto']) assert.equal(campo in b, false, campo)
+})

@@ -13,6 +13,13 @@ function esSubagente(a) {
   return !!a && esTexto(a.id) && esTexto(a.nombre) && esTexto(a.tarea) && esTexto(a.desde)
 }
 
+function esProceso(p) {
+  return !!p && esTexto(p.id) && esTexto(p.descripcion) && esTexto(p.desde)
+}
+
+/** Igual que FORMA_REMOTO del mod: solo un id con esta forma arma el enlace a claude.ai. */
+const FORMA_REMOTO = /^session_[A-Za-z0-9]+$/
+
 function esPregunta(q) {
   return !!q && esTexto(q.id) && esTexto(q.desde) && Array.isArray(q.items)
 }
@@ -36,6 +43,11 @@ function normalizar(d, sesionPorDefecto) {
     ...(esTexto(d.actividad) ? { actividad: d.actividad } : {}),
     ...(Array.isArray(d.agentes) ? { agentes: d.agentes.filter(esSubagente) } : {}),
     ...(Array.isArray(d.preguntas) ? { preguntas: d.preguntas.filter(esPregunta) } : {}),
+    ...(Array.isArray(d.procesos) ? { procesos: d.procesos.filter(esProceso) } : {}),
+    ...(esTexto(d.ultimoTurno) ? { ultimoTurno: d.ultimoTurno } : {}),
+    ...(typeof d.enTurno === 'boolean' ? { enTurno: d.enTurno } : {}),
+    // El id de Remote Control (mod v0.15): el celular abre esa sesión en la app de Claude
+    ...(esTexto(d.remoto) && FORMA_REMOTO.test(d.remoto) ? { remoto: d.remoto } : {}),
   }
 }
 

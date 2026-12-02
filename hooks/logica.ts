@@ -92,6 +92,11 @@ function normalizar(d: Partial<Presencia>, sesionPorDefecto: string): Presencia 
     // Campo de la v0.14
     ...(typeof d.maquina === 'string' && d.maquina ? { maquina: d.maquina } : {}),
     ...(d.registrada === true ? { registrada: true } : {}),
+    // Campos de la v0.11 y v0.12 que se perdían al volver a publicar el comentario (el celular los lee)
+    ...(typeof d.enTurno === 'boolean' ? { enTurno: d.enTurno } : {}),
+    ...(typeof d.ultimoTurno === 'string' ? { ultimoTurno: d.ultimoTurno } : {}),
+    // Campo de la v0.15
+    ...(typeof d.remoto === 'string' && FORMA_REMOTO.test(d.remoto) ? { remoto: d.remoto } : {}),
   }
 }
 
@@ -251,6 +256,27 @@ export function sesionesAbiertas(textos: ReadonlyArray<string | null>, propia: s
     }
   }
   return abiertas.has(propia) ? abiertas : null
+}
+
+/** La forma de un id de Remote Control (`session_…`): el único texto que arma un enlace a claude.ai. */
+export const FORMA_REMOTO = /^session_[A-Za-z0-9]+$/
+
+/**
+ * El id de Remote Control de la sesión `propia` (v0.15): Claude Code lo anota como `bridgeSessionId`
+ * en su registro mientras `/remote-control` está activo, y es el de https://claude.ai/code/<id>
+ * (medido el 02/12). Con él, el celular abre esa sesión en la app de Claude. Null si no hay.
+ */
+export function puenteRemoto(textos: ReadonlyArray<string | null>, propia: string): string | null {
+  for (const texto of textos) {
+    if (!texto) continue
+    try {
+      const r = JSON.parse(texto) as { sessionId?: unknown; bridgeSessionId?: unknown }
+      if (r.sessionId === propia && typeof r.bridgeSessionId === 'string' && FORMA_REMOTO.test(r.bridgeSessionId)) return r.bridgeSessionId
+    } catch {
+      // Un archivo a medio escribir o ajeno no cuenta
+    }
+  }
+  return null
 }
 
 /** Una entrada que publicó hace menos que esto no se descarta: su sesión puede estar recién arrancando. */

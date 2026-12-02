@@ -56,6 +56,7 @@ import {
   ponerSesion,
   podarFantasmas,
   sesionesAbiertas,
+  puenteRemoto,
   quitarSesion,
   unirComentarios,
   fechaCorta,
@@ -346,9 +347,11 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
   const mio = await miComentario($, quien.login)
   // Antes de poner la propia, saca las de esta máquina que Claude Code ya no tiene abiertas (v0.14).
   // `abiertas` es null si esta sesión no figura en el registro: entonces no poda ni se marca registrada
-  const abiertas = await abiertasEnClaude($, sesion)
+  const { abiertas, remoto } = await abiertasEnClaude($, sesion)
   const podado = mio?.comentario ? podarFantasmas(mio.comentario, p.maquina ?? '', abiertas, ahoraMs) : null
-  const publicada: Presencia = abiertas ? { ...p, registrada: true } : p
+  // Con Remote Control activo, su id viaja para que el celular abra esta sesión (v0.15); si se activa
+  // sin otro cambio, llega con el latido de 5 min
+  const publicada: Presencia = { ...p, ...(abiertas ? { registrada: true } : {}), ...(remoto ? { remoto } : {}) }
   await escribirComentario($, mio, ponerSesion(podado, publicada, ahoraMs, { ausente }))
   ultimaPublicacion = huella
 }
@@ -371,18 +374,20 @@ async function idMaquina($: EngineInterface): Promise<string> {
 }
 
 /**
- * Las sesiones que Claude Code tiene abiertas en esta máquina (`~/.claude/sessions/<pid>.json`, v0.14);
- * null si no se pudo leer el registro o la sesión `propia` no figura en él.
+ * Las sesiones que Claude Code tiene abiertas en esta máquina (`~/.claude/sessions/<pid>.json`, v0.14):
+ * `abiertas` es null si no se pudo leer el registro o la sesión `propia` no figura en él; `remoto`, el id
+ * de Remote Control de la propia si está activo (v0.15).
  */
-async function abiertasEnClaude($: EngineInterface, propia: string): Promise<Set<string> | null> {
+async function abiertasEnClaude($: EngineInterface, propia: string): Promise<{ abiertas: Set<string> | null; remoto: string | null }> {
+  const nada = { abiertas: null, remoto: null }
   const casa = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
-  if (!casa) return null
+  if (!casa) return nada
   const carpeta = `${casa.replace(/\\/g, '/')}/.claude/sessions`
   const entradas = await $.fs.list(carpeta).catch(() => null)
-  if (!entradas) return null
+  if (!entradas) return nada
   const archivos = entradas.filter(e => e.kind === 'file' && /^\d+\.json$/.test(e.name))
   const textos = await Promise.all(archivos.map(e => $.fs.read(`${carpeta}/${e.name}`).then(t => String(t)).catch(() => null)))
-  return sesionesAbiertas(textos, propia)
+  return { abiertas: sesionesAbiertas(textos, propia), remoto: puenteRemoto(textos, propia) }
 }
 
 /** Carpeta donde cada sesión deja su estado en vivo para el widget de escritorio. */

@@ -37,6 +37,7 @@ import {
   ponerSesion,
   podarFantasmas,
   sesionesAbiertas,
+  puenteRemoto,
   preguntaDesdeEntrada,
   quitarSesion,
   unirComentarios,
@@ -210,6 +211,33 @@ test('las sesiones abiertas salen del registro de Claude Code; sin la propia no 
   // La sesión que pregunta no figura: el registro cambió de forma o no se pudo leer, no se poda nada
   expect(sesionesAbiertas([archivo('b')], 'a')).toBe(null)
   expect(sesionesAbiertas([], 'a')).toBe(null)
+})
+
+test('el id de Remote Control sale del registro de la sesión propia, solo si tiene la forma conocida', async () => {
+  const archivo = (sessionId: string, bridgeSessionId?: unknown) => JSON.stringify({ pid: 1, sessionId, bridgeSessionId })
+  // Medido el 02/12 con Remote Control activo: `bridgeSessionId` es el id de https://claude.ai/code/<id>
+  expect(puenteRemoto([archivo('b', 'session_otra'), archivo('a', 'session_01PMQw9C6YEs8E7o9FR8S287')], 'a')).toBe('session_01PMQw9C6YEs8E7o9FR8S287')
+  // Sin Remote Control, de otra sesión, o con una forma que no es un id: nada
+  expect(puenteRemoto([archivo('a')], 'a')).toBe(null)
+  expect(puenteRemoto([archivo('b', 'session_otra')], 'a')).toBe(null)
+  expect(puenteRemoto([archivo('a', 'https://ejemplo.com')], 'a')).toBe(null)
+  expect(puenteRemoto([archivo('a', 'session_../x')], 'a')).toBe(null)
+  expect(puenteRemoto([archivo('a', 7), 'roto', null], 'a')).toBe(null)
+  // El id viaja en el comentario; uno con otra forma no pasa la lectura
+  const conRemoto = presencia({ sesion: 'a', remoto: 'session_01PMQw9C6YEs8E7o9FR8S287' })
+  expect(extraerComentario(envolverComentario(ponerSesion(null, conRemoto, Date.parse(AHORA))))?.sesiones[0]?.remoto).toBe('session_01PMQw9C6YEs8E7o9FR8S287')
+  const malo = presencia({ sesion: 'a', remoto: 'javascript:alert(1)' })
+  expect(extraerComentario(envolverComentario(ponerSesion(null, malo, Date.parse(AHORA))))?.sesiones[0]?.remoto).toBe(undefined)
+})
+
+test('al volver a publicar, las otras sesiones conservan su último turno, si están en turno y su Remote Control', async () => {
+  const ahora = Date.parse(AHORA)
+  const otra = presencia({ sesion: 'otra', ultimoTurno: '2026-11-12T16:40:00.000Z', enTurno: true, remoto: 'session_abc123' })
+  const propia = presencia({ sesion: 'propia' })
+  // La otra sesión publicó antes; esta sesión lee el comentario y pone la suya
+  const leido = extraerComentario(envolverComentario(ponerSesion(null, otra, ahora)))
+  const despues = extraerComentario(envolverComentario(ponerSesion(leido, propia, ahora)))?.sesiones.find(s => s.sesion === 'otra')
+  expect([despues?.ultimoTurno, despues?.enTurno, despues?.remoto]).toEqual(['2026-11-12T16:40:00.000Z', true, 'session_abc123'])
 })
 
 test('se descartan las sesiones de esta máquina que Claude Code ya no tiene abiertas', async () => {
@@ -888,6 +916,8 @@ async function abrirSesion(
     storeNoSeLee?: boolean
     /** Las sesiones que Claude Code tiene registradas en `~/.claude/sessions` (sin esto, no hay registro). */
     registro?: string[]
+    /** El id de Remote Control de la sesión propia en el registro (`bridgeSessionId`). */
+    puente?: string
   } = {},
 ) {
   const reloj = mock.clock(on, { now: ARRANQUE })
@@ -905,7 +935,7 @@ async function abrirSesion(
   const archivos = new Map<string, string>(Object.entries(opciones.previos ?? {}))
   const carpetaRegistro = 'C:/Users/prueba/.claude/sessions'
   ;(opciones.registro ?? []).forEach((id, i) =>
-    archivos.set(`${carpetaRegistro}/${100 + i}.json`, JSON.stringify({ pid: 100 + i, sessionId: id })),
+    archivos.set(`${carpetaRegistro}/${100 + i}.json`, JSON.stringify({ pid: 100 + i, sessionId: id, ...(id === SESION && opciones.puente ? { bridgeSessionId: opciones.puente } : {}) })),
   )
   if (opciones.registro) {
     on('fs.list', (_, e) => {
@@ -1656,6 +1686,13 @@ test('la entrada publicada dice si la sesión estaba en el registro de Claude Co
   await registrada.reloj.advance(15000)
   const ultima = (s: { comentarios: string[] }) => extraerComentario(s.comentarios.at(-1) ?? '')?.sesiones.find(x => x.sesion === SESION)
   expect(ultima(registrada)?.registrada).toBe(true)
+})
+
+test('con Remote Control activo, la entrada publicada lleva su id para abrir la sesión desde el celular', async ($, on) => {
+  const s = await abrirSesion($, on, { conGh: true, registro: [SESION], puente: 'session_01PMQw9C6YEs8E7o9FR8S287' })
+  await s.reloj.advance(15000)
+  const propia = extraerComentario(s.comentarios.at(-1) ?? '')?.sesiones.find(x => x.sesion === SESION)
+  expect(propia?.remoto).toBe('session_01PMQw9C6YEs8E7o9FR8S287')
 })
 
 test('sin registro de Claude Code la entrada no se marca registrada', async ($, on) => {

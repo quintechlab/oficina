@@ -68,6 +68,12 @@ export type Presencia = {
    */
   registrada?: boolean
   /**
+   * El id de Remote Control de la sesión (`session_…`, el de https://claude.ai/code/<id>), solo
+   * mientras `/remote-control` está activo. Lo anota Claude Code en `~/.claude/sessions/<pid>.json`
+   * como `bridgeSessionId`. El celular lo usa para abrir la sesión en la app de Claude. Desde la v0.15.
+   */
+  remoto?: string
+  /**
    * El tiempo que trabajaron los agentes de la sesión (ver `ArchivoHoras`). Va **solo en el archivo
    * local**, como `cwd`: el comentario de GitHub nunca lo lleva. Desde la v0.13.
    */
