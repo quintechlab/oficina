@@ -222,8 +222,6 @@ h1, h2, h3 { font: inherit }
    dividida, del vacío, de la carga y del escenario de primeros pasos */
 .repos-caja { position: relative; margin-bottom: 10px }
 .repos-caja:has(> #repos:empty), #marco:not(.mod-sesiones) .repos-caja, #marco.dividida .repos-caja, #marco.vacio .repos-caja, #marco.cargando .repos-caja, #marco.escenario .repos-caja { display: none }
-/* tableroMotion.js nombra la tira por #repos para dejarla quieta al cambiar de proyecto (QUIETOS): ahora la envuelve .repos-caja */
-body:not(.pausa) .principal > .repos-caja.cambia { animation: none }
 .repos { position: relative; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px }
 #repos:empty, #marco:not(.mod-sesiones) #repos, #marco.dividida #repos, #marco.vacio #repos, #marco.cargando #repos, #marco.escenario #repos { display: none }
 .rch[hidden] { display: none }

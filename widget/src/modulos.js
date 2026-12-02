@@ -15,6 +15,7 @@ import { nombreFilaHabitos } from './habitos.js'
 import { ladoFilaProyectos } from './proyectosVista.js'
 import { nombreFilaProyectos } from './proyectos.js'
 import { duracionCorta, nombreFilaHoras } from './horas.js'
+import { MS_HORA, diaArgentina } from './fechas.js'
 
 /** Los módulos, en el orden del menú (3.1). `pie`: va aparte, abajo (`.lado-cfg`). `tecla`: la pista visible. */
 export const MODULOS = [
@@ -211,6 +212,25 @@ export function ordenTira(proyectos, ahoraMs, anterior = [], congelada = false) 
   const ya = new Set(quedan)
   const orden = [...quedan, ...suelto.filter(r => !ya.has(r))]
   return { orden, pendiente: orden.some((r, k) => r !== suelto[k]) }
+}
+
+/** Sin un repo elegido, el primero de la tira: el más urgente (tira-repos-ux.md 4.2), o null sin proyectos. */
+export function repoInicial(proyectos, ahoraMs) {
+  return ordenTira(proyectos, ahoraMs).orden[0] ?? null
+}
+
+/**
+ * Hace cuánto fue el último turno, para la lista del «+n» (7.2): «4 min» en la última hora, «2 h» en el mismo
+ * día de Argentina, «ayer» el día anterior y «3 d» antes. Una fecha que no se lee, vacío.
+ */
+export function haceLista(iso, ahoraMs) {
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return ''
+  const ms = Math.max(0, ahoraMs - t)
+  if (ms < MS_HORA) return `${Math.max(1, Math.floor(ms / 60000))} min`
+  const dias = diaArgentina(ahoraMs) - diaArgentina(t)
+  if (dias <= 0) return `${Math.floor(ms / MS_HORA)} h`
+  return dias === 1 ? 'ayer' : `${dias} d`
 }
 
 /** Cuántos renglones ocupan `anchos`, en orden, sobre `ancho` con `separacion` entre chips (6.1). */

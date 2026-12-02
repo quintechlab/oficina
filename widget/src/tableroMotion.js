@@ -5,9 +5,9 @@
 // animaciones" no hace nada: el contenido aparece al instante.
 
 /** Bloques que entran escalonados, en el orden del DOM (6.1). */
-const BLOQUES = ['.marca', '.lado-cfg', '.lado-pie', '.cab', '#repos > .rch', '#otro > *', '#w-globo > *', '#conteos > .conteo', '#sesiones > .ses'].join(', ')
-/** Lo que no entra al cambiar de proyecto (6.2): el encabezado, la tira de repos y la pregunta vista desde otro módulo. */
-const QUIETOS = '.cab, #repos, #aviso-p'
+const BLOQUES = ['.marca', '.lado-cfg', '.lado-pie', '.cab', '#otro > *', '#w-globo > *', '#conteos > .conteo', '#sesiones > .ses'].join(', ')
+/** Lo que no entra al cambiar de proyecto (6.2): el encabezado, la tira de repos (con su caja) y la pregunta vista desde otro módulo. La tira entra con `entraTira` de modulosMotion.js. */
+const QUIETOS = '.cab, .repos-caja, #repos, #aviso-p'
 
 const ENTRADA_MS = 620
 const ESCALON_MS = 65
