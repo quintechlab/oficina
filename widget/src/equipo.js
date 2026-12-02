@@ -3,9 +3,12 @@
 // compañero por persona, sin el comentario propio.
 
 const MARCA = '<!-- oficina:presencia -->'
-/** Igual que el mod: sin publicar hace más, la sesión quedó colgada. */
-const HORAS_SESION_VIEJA = 12
-const MINUTOS_INACTIVO = 20
+/**
+ * Toda sesión abierta vuelve a publicar cada 5 min aunque esté quieta (el latido del mod): sin
+ * publicar hace más, la sesión se cortó o la PC está apagada. El mod guarda esas entradas hasta
+ * 12 h en el comentario; acá dejan de mostrarse antes (en el widget y en el celular).
+ */
+const MINUTOS_SIN_PUBLICAR = 20
 
 const esTexto = v => typeof v === 'string'
 
@@ -95,12 +98,12 @@ function unirComentarios(a, b) {
   return { ...reciente, sesiones: [...porSesion.values()] }
 }
 
-const activa = (s, ahoraMs) => s.estado !== 'fuera' && ahoraMs - Date.parse(s.actualizado) <= MINUTOS_INACTIVO * 60000
+const abierta = (s, ahoraMs) => s.estado !== 'fuera' && ahoraMs - Date.parse(s.actualizado) <= MINUTOS_SIN_PUBLICAR * 60000
 
-/** Sesión que representa a la persona: activa, en un repositorio, con tarea, la más reciente. */
+/** Sesión que representa a la persona: abierta, en un repositorio, con tarea, la más reciente. */
 function elegirPrincipal(c, ahoraMs) {
-  const vivas = c.sesiones.filter(s => s.estado !== 'fuera' && ahoraMs - Date.parse(s.actualizado) <= HORAS_SESION_VIEJA * 3600000)
-  const puntaje = s => (activa(s, ahoraMs) ? 4 : 0) + (s.repo ? 2 : 0) + (s.tarea ? 1 : 0)
+  const vivas = c.sesiones.filter(s => abierta(s, ahoraMs))
+  const puntaje = s => (s.repo ? 2 : 0) + (s.tarea ? 1 : 0)
   const orden = [...vivas].sort((a, b) => puntaje(b) - puntaje(a) || Date.parse(b.actualizado) - Date.parse(a.actualizado))
   if (c.ausente || !orden[0]) return { principal: null, sesiones: [] }
   return { principal: orden[0], sesiones: orden }

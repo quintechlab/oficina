@@ -78,6 +78,25 @@ test('compañeros: ausente o con sesiones viejas queda sin sesión principal', (
   assert.equal(companeros([viejo], 'nicoequintana', AHORA)[0].principal, null)
 })
 
+test('compañeros: una sesión que no publica hace más de 20 min ya no está abierta', () => {
+  // Toda sesión abierta vuelve a publicar cada 5 min aunque esté quieta: 20 min sin publicar es
+  // una sesión cortada (o una PC apagada), no una sesión inactiva
+  const c = {
+    usuario: 'NCsolucionesdigitales',
+    cuerpo: envolver({
+      v: 2, usuario: 'NCsolucionesdigitales', nombre: 'Campos', ausente: false, actualizado: hace(MIN),
+      sesiones: [sesion({ sesion: 'viva', actualizado: hace(19 * MIN) }), sesion({ sesion: 'fantasma', actualizado: hace(21 * MIN) })],
+    }),
+  }
+  const [campos] = companeros([c], 'nicoequintana', AHORA)
+  assert.deepEqual(campos.sesiones.map(s => s.sesion), ['viva'])
+  assert.equal(campos.principal.sesion, 'viva')
+  const soloFantasma = { usuario: c.usuario, cuerpo: envolver({ v: 2, usuario: 'NCsolucionesdigitales', nombre: 'Campos', ausente: false, actualizado: hace(MIN), sesiones: [sesion({ actualizado: hace(8 * 60 * MIN) })] }) }
+  const [sinNada] = companeros([soloFantasma], 'nicoequintana', AHORA)
+  assert.equal(sinNada.principal, null)
+  assert.deepEqual(sinNada.sesiones, [])
+})
+
 test('compañeros sin saber quién sos: se muestran todos', () => {
   const c = { usuario: 'nicoequintana', cuerpo: envolver(sesion({ usuario: 'nicoequintana', nombre: 'Quintana' })) }
   assert.equal(companeros([c], null, AHORA).length, 1)
