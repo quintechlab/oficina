@@ -28,6 +28,7 @@ import {
   vigilarRespuesta,
   consultaBuzon,
   leerBuzon,
+  borrablesDelBuzon,
   rutaComentarioBuzon,
   MS_ENTRE_CONSULTAS_BUZON,
   nombreSubagente,
@@ -170,6 +171,8 @@ let buzonSinAcceso = false
 const comentariosVistos = new Set<number>()
 /** Por pregunta, los comentarios del buzón que se escribieron en su archivo: se borran cuando termina. */
 const comentariosAplicados = new Map<string, { login: string; ids: number[] }>()
+/** Comentarios del buzón que ya se pidió borrar: si el borrado falla, no se insiste en cada consulta. */
+const borradosPedidos = new Set<number>()
 
 // ------------------------------------------------------------------ gh
 async function gh($: EngineInterface, args: readonly string[], cwd?: string): Promise<string> {
@@ -507,8 +510,11 @@ async function revisarBuzon($: EngineInterface): Promise<boolean> {
   const lista = await ghJson<unknown>($, ['api', ruta])
   const sesion = await $.session.id()
   // Las pendientes de después de la consulta: una pregunta que terminó mientras gh tardaba ya no se responde
-  const { aplicar, descartados } = leerBuzon(lista, { login: quien.login, sesion, pendientes: [...preguntas.values()] }, comentariosVistos)
+  const destino = { login: quien.login, sesion, pendientes: [...preguntas.values()] }
+  const { aplicar, descartados } = leerBuzon(lista, destino, comentariosVistos)
   for (const id of descartados) comentariosVistos.add(id)
+  // Lo propio que ya no sirve no queda en el Issue: el texto libre puede ser sensible
+  borrarComentarios($, quien.login, borrablesDelBuzon(lista, destino, await $.clock.now(), borradosPedidos))
   for (const a of aplicar) {
     const archivo = await rutaRespuesta($, a.pregunta)
     if (!archivo || !preguntas.has(a.pregunta)) continue
@@ -529,9 +535,16 @@ async function revisarBuzon($: EngineInterface): Promise<boolean> {
 function borrarDelBuzon($: EngineInterface, pregunta: string): void {
   const aplicados = comentariosAplicados.get(pregunta)
   comentariosAplicados.delete(pregunta)
-  for (const id of aplicados?.ids ?? []) {
-    const ruta = rutaComentarioBuzon(aplicados?.login ?? '', id)
-    if (ruta) void gh($, ['api', '-X', 'DELETE', ruta]).catch(() => undefined)
+  if (aplicados) borrarComentarios($, aplicados.login, aplicados.ids)
+}
+
+/** Pide borrar cada comentario del buzón una sola vez; si falla, sigue sin avisar. */
+function borrarComentarios($: EngineInterface, login: string, ids: readonly number[]): void {
+  for (const id of ids) {
+    const ruta = rutaComentarioBuzon(login, id)
+    if (!ruta || borradosPedidos.has(id)) continue
+    borradosPedidos.add(id)
+    void gh($, ['api', '-X', 'DELETE', ruta]).catch(() => undefined)
   }
 }
 

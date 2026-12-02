@@ -900,27 +900,62 @@ export function rutaComentarioBuzon(login: string, id: number): string | null {
   return `repos/${login}/${REPO_BUZON}/issues/comments/${id}`
 }
 
+/** Tope de cada respuesta que llega del celular (solo por el buzón: el widget no pasa por acá). */
+export const MAX_TEXTO_CELULAR = 2000
+/** Pasadas estas horas, un comentario propio del buzón se borra aunque sea de otra sesión. */
+export const HORAS_COMENTARIO_BUZON = 24
+
+/** Lo que el mod lee de un comentario de la API de Issues de GitHub. */
+type ComentarioGithub = {
+  id?: unknown
+  body?: unknown
+  user?: { login?: unknown } | null
+  created_at?: unknown
+  updated_at?: unknown
+  author_association?: unknown
+  performed_via_github_app?: unknown
+}
+
+/** El comentario, si es un objeto con un id válido y lo escribió el login `login` (sin distinguir mayúsculas). */
+function comentarioPropio(comentario: unknown, login: string): (ComentarioGithub & { id: number }) | null {
+  const c = comentario as ComentarioGithub | null
+  if (!c || typeof c !== 'object' || typeof c.id !== 'number' || !Number.isSafeInteger(c.id) || c.id <= 0) return null
+  const autor = c.user?.login
+  return typeof autor === 'string' && autor.toLowerCase() === login.toLowerCase() ? (c as ComentarioGithub & { id: number }) : null
+}
+
 /**
  * La respuesta que trae un comentario del buzón, si es para esta sesión. Vale solo si lo escribió el
- * login propio (sin distinguir mayúsculas: el repo es privado, pero cada uno publica solo lo suyo),
- * lleva la marca y un bloque JSON `{ v: 1, origen: 'celular', sesion, pregunta, tocadoEn, answers,
- * libres }`, con `sesion` = esta sesión y `pregunta` = una pendiente. Qué responde lo decide después
- * `validarRespuesta`, como con el widget: acá no se elige nada.
+ * login propio (sin distinguir mayúsculas: el repo es privado, pero cada uno publica solo lo suyo)
+ * como dueño del repo, sin editarlo después y sin una app de por medio: quien puede escribir en el
+ * repo puede editar un comentario ajeno y GitHub conserva el autor original. Lleva la marca y un
+ * bloque JSON `{ v: 1, origen: 'celular', sesion, pregunta, tocadoEn, answers, libres }`, con
+ * `sesion` = esta sesión, `pregunta` = una pendiente, cada respuesta de hasta 2000 caracteres y no
+ * más `libres` que preguntas. Qué responde lo decide después `validarRespuesta`, como con el widget:
+ * acá no se elige nada.
  */
 export function respuestaDelBuzon(comentario: unknown, t: DestinoBuzon): RespuestaBuzon | { error: string } {
-  const c = comentario as { id?: unknown; body?: unknown; user?: { login?: unknown } | null } | null
+  const c = comentario as ComentarioGithub | null
   if (!c || typeof c !== 'object' || typeof c.id !== 'number' || !Number.isSafeInteger(c.id) || c.id <= 0) return { error: 'no es un comentario' }
-  const autor = c.user?.login
-  if (typeof autor !== 'string' || autor.toLowerCase() !== t.login.toLowerCase()) return { error: 'de otra persona' }
-  const d = jsonConMarca(typeof c.body === 'string' ? c.body : null, MARCA_RESPUESTA)
+  const propio = comentarioPropio(c, t.login)
+  if (!propio) return { error: 'de otra persona' }
+  if (typeof propio.created_at !== 'string' || propio.updated_at !== propio.created_at) return { error: 'editado' }
+  if (propio.performed_via_github_app !== null && propio.performed_via_github_app !== undefined) return { error: 'escrito por una app' }
+  if (propio.author_association !== 'OWNER') return { error: 'no es del dueño del repo' }
+  const d = jsonConMarca(typeof propio.body === 'string' ? propio.body : null, MARCA_RESPUESTA)
   if (!d || d.v !== 1 || d.origen !== 'celular') return { error: 'formato desconocido' }
   if (d.sesion !== t.sesion) return { error: 'de otra sesión' }
   const pregunta = t.pendientes.find(p => p.id === d.pregunta)
   if (!pregunta) return { error: 'pregunta que no está pendiente' }
   if (typeof d.tocadoEn !== 'string' || !d.answers || typeof d.answers !== 'object' || Array.isArray(d.answers)) return { error: 'sin respuestas' }
+  for (const valor of Object.values(d.answers)) {
+    if (typeof valor !== 'string') return { error: 'respuesta que no es texto' }
+    if (valor.length > MAX_TEXTO_CELULAR) return { error: 'respuesta demasiado larga' }
+  }
+  if (Array.isArray(d.libres) && d.libres.length > pregunta.items.length) return { error: 'demasiados libres' }
   const libres = Array.isArray(d.libres) ? d.libres.filter((l): l is string => typeof l === 'string') : []
   return {
-    comentario: c.id,
+    comentario: propio.id,
     pregunta: pregunta.id,
     archivo: { v: 1, origen: 'celular', tocadoEn: d.tocadoEn, answers: d.answers as Record<string, string>, libres },
   }
@@ -950,6 +985,27 @@ export function leerBuzon(
     porPregunta.set(r.pregunta, { pregunta: r.pregunta, archivo: r.archivo, comentarios: [...(previa?.comentarios ?? []), r.comentario] })
   }
   return { aplicar: [...porPregunta.values()], descartados }
+}
+
+/**
+ * Los comentarios del buzón que ya no sirven y se pueden borrar, para que el texto (quizás libre y
+ * sensible) no se acumule en el Issue: los propios con la marca que son de esta sesión y cuya
+ * pregunta ya no está pendiente, y los propios con la marca de más de 24 h, de cualquier sesión. Uno
+ * de otra sesión más nuevo nunca: otra sesión abierta de la misma persona lo puede estar esperando.
+ * Nunca uno de otra persona. Los que ya se pidió borrar (`pedidos`) no se repiten.
+ */
+export function borrablesDelBuzon(lista: unknown, t: DestinoBuzon, ahoraMs: number, pedidos: ReadonlySet<number>): number[] {
+  const borrar: number[] = []
+  for (const c of Array.isArray(lista) ? lista : []) {
+    const propio = comentarioPropio(c, t.login)
+    if (!propio || pedidos.has(propio.id) || typeof propio.body !== 'string' || !propio.body.includes(MARCA_RESPUESTA)) continue
+    const creado = typeof propio.created_at === 'string' ? Date.parse(propio.created_at) : Number.NaN
+    const viejo = ahoraMs - creado > HORAS_COMENTARIO_BUZON * 3600000
+    const d = jsonConMarca(propio.body, MARCA_RESPUESTA)
+    const yaNoSirve = !!d && d.sesion === t.sesion && !t.pendientes.some(p => p.id === d.pregunta)
+    if (viejo || yaNoSirve) borrar.push(propio.id)
+  }
+  return borrar
 }
 
 // ------------------------------------------------------------------ órdenes del widget (v0.10)

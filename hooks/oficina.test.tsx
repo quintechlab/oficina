@@ -54,6 +54,7 @@ import {
   consultaBuzon,
   respuestaDelBuzon,
   leerBuzon,
+  borrablesDelBuzon,
   MS_ENTRE_CONSULTAS_BUZON,
   idProcesoDesdeResultado,
   procesoDesdeEntrada,
@@ -754,10 +755,18 @@ const PREGUNTA_CELULAR: Pregunta = {
 }
 const OTRA_PREGUNTA: Pregunta = { ...PREGUNTA_CELULAR, id: 'toolu_02Otra', desde: '2026-12-02T23:20:00.000Z' }
 const EN_ESTA_SESION = { login: 'nicoequintana', sesion: DATOS_CELULAR.sesion, pendientes: [PREGUNTA_CELULAR] }
-const comentarioCelular = (extra: { id?: number; datos?: Record<string, unknown>; body?: string; autor?: string } = {}) => ({
+/** Como lo devuelve GitHub: sin editar (`updated_at` = `created_at`), del dueño del repo y sin una app de por medio. */
+const comentarioCelular = (
+  extra: { id?: number; datos?: Record<string, unknown>; body?: string; autor?: string; creado?: string; campos?: Record<string, unknown> } = {},
+) => ({
   id: extra.id ?? 501,
   body: extra.body ?? cuerpoCelular({ ...DATOS_CELULAR, ...extra.datos }),
   user: { login: extra.autor ?? 'nicoequintana' },
+  created_at: extra.creado ?? '2026-12-02T23:30:01Z',
+  updated_at: extra.creado ?? '2026-12-02T23:30:01Z',
+  author_association: 'OWNER',
+  performed_via_github_app: null,
+  ...extra.campos,
 })
 
 test('respuesta del widget o del celular: el origen celular también se valida igual; otro origen, no', async () => {
@@ -809,6 +818,36 @@ test('celular: sin la marca, con JSON roto o con otro formato, el comentario se 
   expect('error' in respuestaDelBuzon(null, EN_ESTA_SESION)).toBe(true)
 })
 
+// Quien puede escribir en el repo (un colaborador, una app con Issues de escritura) puede editar un
+// comentario ajeno y GitHub conserva el autor original: el autor solo no alcanza
+test('celular: un comentario editado se descarta, aunque el autor sea el propio', async () => {
+  expect(respuestaDelBuzon(comentarioCelular({ campos: { updated_at: '2026-12-02T23:31:00Z' } }), EN_ESTA_SESION)).toEqual({ error: 'editado' })
+  expect(respuestaDelBuzon(comentarioCelular({ campos: { created_at: undefined, updated_at: undefined } }), EN_ESTA_SESION)).toEqual({ error: 'editado' })
+})
+
+test('celular: un comentario escrito a través de una app de GitHub se descarta', async () => {
+  const app = { id: 1, slug: 'una-app', name: 'Una app' }
+  expect(respuestaDelBuzon(comentarioCelular({ campos: { performed_via_github_app: app } }), EN_ESTA_SESION)).toEqual({ error: 'escrito por una app' })
+  // Sin el campo (como en una respuesta vieja de la API) no cuenta como app
+  const { performed_via_github_app: _app, ...sinCampo } = comentarioCelular()
+  expect('archivo' in respuestaDelBuzon(sinCampo, EN_ESTA_SESION)).toBe(true)
+})
+
+test('celular: un comentario de alguien que no es el dueño del repo se descarta', async () => {
+  for (const asociacion of ['COLLABORATOR', 'MEMBER', 'NONE', undefined]) {
+    expect(respuestaDelBuzon(comentarioCelular({ campos: { author_association: asociacion } }), EN_ESTA_SESION)).toEqual({ error: 'no es del dueño del repo' })
+  }
+})
+
+test('celular: lo que manda el celular tiene tope: 2000 caracteres por respuesta y no más libres que preguntas', async () => {
+  const pregunta = '¿Dónde mostramos el precio mayorista?'
+  const libre = (texto: unknown, libres: unknown[] = [pregunta]) => comentarioCelular({ datos: { answers: { [pregunta]: texto }, libres } })
+  expect('archivo' in respuestaDelBuzon(libre('x'.repeat(2000)), EN_ESTA_SESION)).toBe(true)
+  expect(respuestaDelBuzon(libre('x'.repeat(2001)), EN_ESTA_SESION)).toEqual({ error: 'respuesta demasiado larga' })
+  expect(respuestaDelBuzon(libre(5), EN_ESTA_SESION)).toEqual({ error: 'respuesta que no es texto' })
+  expect(respuestaDelBuzon(libre('Uno mezclado', [pregunta, pregunta]), EN_ESTA_SESION)).toEqual({ error: 'demasiados libres' })
+})
+
 test('celular: de la lista del buzón se aplica cada comentario una sola vez, el último por pregunta', async () => {
   const t = { ...EN_ESTA_SESION, pendientes: [PREGUNTA_CELULAR, OTRA_PREGUNTA] }
   const lista = [
@@ -838,6 +877,26 @@ test('celular: la consulta del buzón pide los comentarios desde la pregunta pen
   // Sin preguntas pendientes no hay nada que consultar; un login que no es de GitHub no arma una ruta
   expect(consultaBuzon('nicoequintana', [])).toBe(null)
   expect(consultaBuzon('../otro/repo', [PREGUNTA_CELULAR])).toBe(null)
+})
+
+test('celular: se borran los comentarios propios de esta sesión ya sin pregunta pendiente y los de más de 24 h', async () => {
+  const ahora = Date.parse('2026-12-03T10:00:00Z')
+  const joven = '2026-12-03T09:00:00Z'
+  const viejo = '2026-12-02T09:59:00Z'
+  const lista = [
+    comentarioCelular({ id: 10, creado: joven, datos: { pregunta: 'toolu_03YaRespondida' } }), // esta sesión, ya no pendiente: se borra
+    comentarioCelular({ id: 11, creado: joven }), // esta sesión, pendiente: queda para aplicarse
+    comentarioCelular({ id: 12, creado: joven, datos: { sesion: 'otra-sesion', pregunta: 'toolu_04DeOtra' } }), // otra sesión, joven: la puede estar esperando
+    comentarioCelular({ id: 13, creado: viejo, datos: { sesion: 'otra-sesion', pregunta: 'toolu_04DeOtra' } }), // otra sesión, de más de 24 h: se borra
+    comentarioCelular({ id: 14, creado: viejo, body: '<!-- avis:respuesta -->\n```json\n{roto\n```' }), // propio con la marca y roto, viejo: se borra
+    comentarioCelular({ id: 15, creado: joven, autor: 'NCsolucionesdigitales', datos: { pregunta: 'toolu_03YaRespondida' } }), // de otra persona: nunca
+    comentarioCelular({ id: 16, creado: viejo, autor: 'NCsolucionesdigitales' }), // de otra persona, viejo: nunca
+    comentarioCelular({ id: 17, creado: viejo, body: 'Nota suelta sin la marca' }), // propio sin la marca: no es del buzón
+  ]
+  expect(borrablesDelBuzon(lista, EN_ESTA_SESION, ahora, new Set())).toEqual([10, 13, 14])
+  // Un borrado ya pedido no se vuelve a pedir (si falló, no se insiste en cada consulta)
+  expect(borrablesDelBuzon(lista, EN_ESTA_SESION, ahora, new Set([10, 13]))).toEqual([14])
+  expect(borrablesDelBuzon({ message: 'Not Found' }, EN_ESTA_SESION, ahora, new Set())).toEqual([])
 })
 
 test('/avis y /oficina (el nombre anterior) responden lo mismo', async ($, on) => {
@@ -1975,6 +2034,22 @@ test('celular: un comentario de otra persona o para otra sesión nunca llega al 
   expect(s.escrituras.includes(RUTA_RESPUESTA)).toBe(false)
   expect(q.contestada()).toBe(false)
   expect(s.borrados).toEqual([])
+})
+
+test('celular: al consultar, borra una sola vez lo propio de esta sesión que ya no sirve, y no lo de otra sesión reciente', async ($, on) => {
+  dialogoAbierto(on)
+  const lista = [
+    comentarioCelular({ id: 90, datos: { sesion: SESION, pregunta: 'toolu_03YaRespondida' } }),
+    comentarioCelular({ id: 91, datos: { pregunta: 'toolu_04DeOtra' } }),
+    comentarioCelular({ id: 92, autor: 'NCsolucionesdigitales', datos: { sesion: SESION, pregunta: 'toolu_03YaRespondida' } }),
+  ]
+  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: lista }), borrarFalla: true })
+  const q = preguntarEnSesion($)
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 3)
+  expect(s.consultasBuzon.length).toBe(3)
+  // Aunque el borrado falle, se pide una sola vez
+  expect(s.borrados).toEqual(['repos/nicoequintana/avis-privado/issues/comments/90'])
+  expect(q.contestada()).toBe(false)
 })
 
 test('celular: sin acceso al buzón (404) deja de consultar hasta la próxima pregunta', async ($, on) => {
