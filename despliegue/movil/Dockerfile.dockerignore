@@ -1,0 +1,8 @@
+# Solo entra al contexto lo que copia el Dockerfile
+*
+!despliegue/movil/nginx.conf
+!movil/
+movil/test/
+!widget/
+widget/*
+!widget/src/
