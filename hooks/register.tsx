@@ -179,17 +179,32 @@ async function git($: EngineInterface, args: readonly string[], cwd: string): Pr
  * Lo que guarda la store es comodidad (quién soy, inicios, nota); publicar nunca depende de ella.
  */
 async function leerStore<T>($: EngineInterface, clave: string, defecto: T): Promise<T> {
+  return (await leerParaCambiar($, clave, defecto)) ?? defecto
+}
+
+/**
+ * Como `leerStore`, pero null si la store no se pudo leer (una clave que no está da `defecto`).
+ * Para leer, cambiar y volver a guardar: guardar después de una lectura fallida pisaría lo que
+ * guardaron las otras sesiones (inicios, tareas, ajustes, el id de la máquina).
+ */
+async function leerParaCambiar<T>($: EngineInterface, clave: string, defecto: T): Promise<T | null> {
   try {
     return ((await $.store.get(clave)) as T | undefined) ?? defecto
   } catch {
-    return defecto
+    return null
   }
 }
 
-/** Guarda en `$.store` sin frenar a quien llama si la store falla (ver `leerStore`). */
-async function guardarStore($: EngineInterface, clave: string, valor: unknown): Promise<void> {
-  await $.store.set(clave, valor).catch(() => undefined)
+/** Guarda en `$.store` sin frenar a quien llama si la store falla (ver `leerStore`); dice si guardó. */
+async function guardarStore($: EngineInterface, clave: string, valor: unknown): Promise<boolean> {
+  return $.store.set(clave, valor).then(
+    () => true,
+    () => false,
+  )
 }
+
+/** Lo que dicen los comandos que cambian ajustes cuando la store no se puede leer o escribir. */
+const SIN_STORE = 'No se pudo leer o guardar la configuración del mod (la store de Claude Code falló). No se cambió nada.'
 
 // ------------------------------------------------------------------ quién soy
 async function obtenerYo($: EngineInterface): Promise<Yo> {
@@ -270,16 +285,19 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
   const ahora = new Date(ahoraMs).toISOString()
 
   const clave = `${local.repo ?? '-'}#${tarea ?? '-'}`
-  const inicios = await leerStore<Record<string, Inicio>>($, 'inicios', {})
+  // Si una lectura falla se trabaja con una copia vacía y no se guarda: guardarla pisaría las otras sesiones
+  const iniciosLeidos = await leerParaCambiar<Record<string, Inicio>>($, 'inicios', {})
+  const inicios = iniciosLeidos ?? {}
   const previo = inicios[sesion]
   const inicio = previo && previo.clave === clave ? previo.inicio : ahora
   inicios[sesion] = { clave, inicio, en: ahoraMs }
   for (const [id, v] of Object.entries(inicios)) if (ahoraMs - v.en > 24 * 3600000) delete inicios[id]
-  await guardarStore($, 'inicios', inicios)
-  const tareas = await leerStore<Record<string, string>>($, 'tareas', {})
+  if (iniciosLeidos) await guardarStore($, 'inicios', inicios)
+  const tareasLeidas = await leerParaCambiar<Record<string, string>>($, 'tareas', {})
+  const tareas = tareasLeidas ?? {}
   if (tarea && !tareas[clave]) {
     tareas[clave] = ahora
-    await guardarStore($, 'tareas', tareas)
+    if (tareasLeidas) await guardarStore($, 'tareas', tareas)
   }
 
   const p: Presencia = {
@@ -326,9 +344,12 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
   const huella = JSON.stringify({ ...p, actualizado: '', ausente })
   if (!forzar && huella === ultimaPublicacion) return
   const mio = await miComentario($, quien.login)
-  // Antes de poner la propia, saca las de esta máquina que Claude Code ya no tiene abiertas (v0.14)
-  const podado = mio?.comentario ? podarFantasmas(mio.comentario, p.maquina ?? '', await abiertasEnClaude($, sesion), ahoraMs) : null
-  await escribirComentario($, mio, ponerSesion(podado, p, ahoraMs, { ausente }))
+  // Antes de poner la propia, saca las de esta máquina que Claude Code ya no tiene abiertas (v0.14).
+  // `abiertas` es null si esta sesión no figura en el registro: entonces no poda ni se marca registrada
+  const abiertas = await abiertasEnClaude($, sesion)
+  const podado = mio?.comentario ? podarFantasmas(mio.comentario, p.maquina ?? '', abiertas, ahoraMs) : null
+  const publicada: Presencia = abiertas ? { ...p, registrada: true } : p
+  await escribirComentario($, mio, ponerSesion(podado, publicada, ahoraMs, { ausente }))
   ultimaPublicacion = huella
 }
 
@@ -337,13 +358,15 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
 /**
  * Id al azar de esta máquina (v0.14): se crea una vez y queda en `$.store`, que comparten todas las
  * sesiones de la máquina. Se lee cada vez para que, si dos sesiones lo crean a la par, gane el guardado.
- * Si la store falla, el de esta sesión queda en memoria: estable mientras dure la sesión.
+ * Si la store falla, el de esta sesión queda en memoria: estable mientras dure la sesión. Solo se
+ * guarda cuando la store se leyó y no tenía id: con una lectura fallida, guardarlo pisaría el de la
+ * máquina y las entradas viejas dejarían de reconocerse como de esta máquina.
  */
 async function idMaquina($: EngineInterface): Promise<string> {
-  const guardada = await leerStore<unknown>($, 'maquina', undefined)
+  const guardada = await leerParaCambiar<unknown>($, 'maquina', undefined)
   if (typeof guardada === 'string' && guardada) return guardada
   maquinaEnMemoria ??= `${(await $.clock.now()).toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-  await guardarStore($, 'maquina', maquinaEnMemoria)
+  if (guardada !== null) await guardarStore($, 'maquina', maquinaEnMemoria)
   return maquinaEnMemoria
 }
 
@@ -941,7 +964,7 @@ export const register: Register = (on, options) => {
   for (const comando of COMANDOS) on('command.run', { command: comando }, async ($, e) => {
     const [verbo, ...resto] = e.args.trim().split(/\s+/)
     const argumento = resto.join(' ').trim()
-    const ajustes = await leerStore<Ajustes>($, 'ajustes', {})
+    const ajustes = await leerParaCambiar<Ajustes>($, 'ajustes', {})
     switch ((verbo ?? '').toLowerCase()) {
       case '':
         // El panel vive en el widget de escritorio Avis, no en la sesión
@@ -951,24 +974,26 @@ export const register: Register = (on, options) => {
       case 'help':
         return { text: AYUDA }
       case 'tarea': {
+        if (!ajustes) return { text: SIN_STORE }
         if (!argumento || argumento === 'auto') {
           const sesion = await $.session.id()
           if (ajustes.tareas) delete ajustes.tareas[sesion]
-          await $.store.set('ajustes', ajustes)
+          if (!(await guardarStore($, 'ajustes', ajustes))) return { text: SIN_STORE }
           await publicar($, true).catch(() => undefined)
           return { text: 'Tarea: se detecta por la rama.' }
         }
         const n = Number(argumento.replace('#', ''))
         if (!Number.isInteger(n) || n <= 0) return { text: 'Uso: /avis tarea 42' }
         ajustes.tareas = { ...(ajustes.tareas ?? {}), [await $.session.id()]: n }
-        await $.store.set('ajustes', ajustes)
+        if (!(await guardarStore($, 'ajustes', ajustes))) return { text: SIN_STORE }
         await publicar($, true).catch(() => undefined)
         return { text: `Tarea fijada en esta sesión: #${n}.` }
       }
       case 'nota': {
+        if (!ajustes) return { text: SIN_STORE }
         if (!argumento || argumento === '-') delete ajustes.nota
         else ajustes.nota = argumento.slice(0, 140)
-        await $.store.set('ajustes', ajustes)
+        if (!(await guardarStore($, 'ajustes', ajustes))) return { text: SIN_STORE }
         await publicar($, true).catch(() => undefined)
         return { text: ajustes.nota ? `Nota publicada: ${ajustes.nota}` : 'Nota borrada.' }
       }

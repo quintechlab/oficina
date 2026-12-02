@@ -8,7 +8,8 @@
 //! Así se van las sesiones cerradas (`cerrada: true`) y las que se cortaron sin `session.end`
 //! (ventana recargada, proceso muerto, máquina apagada). Una sesión viva reescribe su archivo cada
 //! 30 s, así que el margen la protege aunque el registro de Claude Code no la muestre.
-//! Si el registro no se puede leer, no se borra nada. Solo se tocan archivos `.json` de esta carpeta.
+//! Si el registro no se puede leer o no reconoce ninguna sesión viva, no se borra nada. Solo se
+//! tocan archivos `.json` de esta carpeta.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -30,7 +31,9 @@ pub fn sesiones_abiertas(claude: &Path, procesos: &dyn Procesos) -> Option<HashS
 /// Borra los archivos de presencia de las sesiones que ya no están abiertas (ver el encabezado).
 /// `oficina`: `~/.claude/oficina/sesiones`; `claude`: `~/.claude/sessions`. Devuelve cuántos borró.
 pub fn limpiar_con(oficina: &Path, claude: &Path, ahora: SystemTime, procesos: &dyn Procesos) -> usize {
-    let Some(abiertas) = sesiones_abiertas(claude, procesos) else {
+    // Un registro que no reconoce ninguna sesión viva no prueba que estén cerradas: puede haber
+    // cambiado de forma. Esperar a que haya al menos una
+    let Some(abiertas) = sesiones_abiertas(claude, procesos).filter(|a| !a.is_empty()) else {
         return 0;
     };
     let Ok(entradas) = std::fs::read_dir(oficina) else {
@@ -158,6 +161,18 @@ mod tests {
         presencia(&c, "cortada.json", r#"{"sesion":"cortada","cerrada":false}"#);
         fs::remove_dir_all(&c.claude).unwrap();
         assert_eq!(limpiar_con(&c.oficina, &c.claude, despues(), &Falsos(vec![])), 0);
+        assert_eq!(quedan(&c), vec!["cortada.json"]);
+    }
+
+    #[test]
+    fn sin_ninguna_sesion_viva_en_el_registro_no_borra_nada() {
+        // El registro existe pero no reconoce ninguna sesión viva: o no hay ninguna abierta o
+        // cambió de forma (otro formato de procStart). En los dos casos no prueba nada
+        let c = carpetas("registro-vacio");
+        registrar(&c, 100, "a", 7);
+        fs::write(c.claude.join("200.json"), r#"{"pid":200,"sessionId":"b","procStart":"otro-formato"}"#).unwrap();
+        presencia(&c, "cortada.json", r#"{"sesion":"cortada","cerrada":false}"#);
+        assert_eq!(limpiar_con(&c.oficina, &c.claude, despues(), &Falsos(vec![(200, 1)])), 0);
         assert_eq!(quedan(&c), vec!["cortada.json"]);
     }
 

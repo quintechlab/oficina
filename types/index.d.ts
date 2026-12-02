@@ -62,6 +62,12 @@ export type Presencia = {
    */
   maquina?: string
   /**
+   * La sesión se encontró en el registro de Claude Code (`~/.claude/sessions`) cuando publicó. Solo
+   * una entrada registrada se puede dar por cerrada al faltar del registro: una sesión abierta que
+   * no figura en él (otra superficie, otra forma del registro) nunca se descarta. Desde la v0.14.
+   */
+  registrada?: boolean
+  /**
    * El tiempo que trabajaron los agentes de la sesión (ver `ArchivoHoras`). Va **solo en el archivo
    * local**, como `cwd`: el comentario de GitHub nunca lo lleva. Desde la v0.13.
    */

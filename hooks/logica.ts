@@ -91,6 +91,7 @@ function normalizar(d: Partial<Presencia>, sesionPorDefecto: string): Presencia 
     ...(Array.isArray(d.conversa) ? { conversa: d.conversa.filter(esConversa) } : {}),
     // Campo de la v0.14
     ...(typeof d.maquina === 'string' && d.maquina ? { maquina: d.maquina } : {}),
+    ...(d.registrada === true ? { registrada: true } : {}),
   }
 }
 
@@ -258,7 +259,9 @@ export const MINUTOS_GRACIA_FANTASMA = 2
 /**
  * Descarta las entradas de esta máquina cuya sesión ya no está abierta: se cortaron sin `session.end`
  * (ventana recargada, proceso muerto, máquina apagada) y si no quedarían hasta 12 h como inactivas.
- * Las de otra máquina y las de versiones sin `maquina` siguen la regla de las 12 h.
+ * Solo cae una entrada que se encontró en el registro al publicar (`registrada`): si una sesión
+ * abierta no figura en él, faltar no prueba que se cerró. Las de otra máquina, las no registradas y
+ * las de versiones sin `maquina` siguen la regla de las 12 h.
  */
 export function podarFantasmas(
   c: ComentarioPresencia,
@@ -269,7 +272,7 @@ export function podarFantasmas(
   if (!abiertas) return c
   const gracia = MINUTOS_GRACIA_FANTASMA * 60000
   const sesiones = c.sesiones.filter(
-    s => s.maquina !== maquina || abiertas.has(s.sesion) || ahoraMs - Date.parse(s.actualizado) < gracia,
+    s => s.maquina !== maquina || s.registrada !== true || abiertas.has(s.sesion) || ahoraMs - Date.parse(s.actualizado) < gracia,
   )
   return sesiones.length === c.sesiones.length ? c : { ...c, sesiones }
 }
