@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ícono de Avis</title>
+<!-- Dibuja el ícono de la app (docs/diseno/avis-celular-ux.md 9.7) para capturarlo en PNG con Playwright:
+     ?t=180 (tamaño en px) y &escala=0.62 (el Avi al 62 %; 0.5 para el maskable). Ver docs/contexto/movil.md. -->
+<link rel="stylesheet" href="../../widget/src/avis.css">
+<style>
+  html, body { margin: 0; background: #000 }
+  .icono { display: grid; place-items: center; background: #000 }
+  .icono .suelo, .icono .contacto { display: none }
+</style>
+<script type="module">
+  import { defsAvis, avi, PERSONAJE_BASE } from '../../widget/src/avis.js'
+  const p = new URLSearchParams(location.search)
+  const t = Number(p.get('t')) || 512
+  const escala = Number(p.get('escala')) || 0.62
+  document.body.insertAdjacentHTML('afterbegin', defsAvis())
+  const caja = document.createElement('div')
+  caja.className = 'icono'
+  caja.style.cssText = `width:${t}px;height:${t}px;position:relative;overflow:hidden`
+  document.body.append(caja)
+  // El SVG del Avi deja aire para la burbuja y el piso: se mide la figura visible (copete a pies)
+  // y se escala para que ella, no la caja del SVG, ocupe `escala` del alto, centrada.
+  const figura = tam => {
+    caja.innerHTML = avi(PERSONAJE_BASE, 'esperando', tam)
+    const pieza = caja.firstElementChild
+    const svg = pieza.querySelector('svg')
+    pieza.style.position = 'absolute'
+    let r = null
+    for (const n of svg.querySelectorAll('path, ellipse, circle, rect, polygon')) {
+      if (n.closest('defs, .suelo, .contacto') || getComputedStyle(n).display === 'none') continue
+      const b = n.getBoundingClientRect()
+      if (!b.width || !b.height) continue
+      r = r ? { l: Math.min(r.l, b.left), t: Math.min(r.t, b.top), r: Math.max(r.r, b.right), b: Math.max(r.b, b.bottom) } : { l: b.left, t: b.top, r: b.right, b: b.bottom }
+    }
+    return { pieza, r }
+  }
+  const base = 200
+  const { r: r0 } = figura(base)
+  const tam = Math.round(base * (escala * t) / (r0.b - r0.t))
+  const { pieza, r } = figura(tam)
+  const s = pieza.getBoundingClientRect()
+  pieza.style.left = `${Math.round((t - (r.r - r.l)) / 2 - (r.l - s.left))}px`
+  pieza.style.top = `${Math.round((t - (r.b - r.t)) / 2 - (r.t - s.top))}px`
+  document.body.dataset.listo = '1'
+</script>
+</head>
+<body class="pausa"></body>
+</html>

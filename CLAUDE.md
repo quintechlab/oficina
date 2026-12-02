@@ -18,7 +18,7 @@ Mod de Claude Code "oficina": panel de presencia del equipo Quintech Studio. Lee
 
 El detalle de cada área vive en `docs/contexto/`. Antes de tocar un área, leer su archivo entero.
 
-- `docs/contexto/mod-presencia.md`: campos opcionales de la presencia por versión del mod (v0.4 `actividad`/`agentes`/`preguntas`, v0.6 `procesos`, v0.8 `conversa` y la marca `[avis:…]` de SendMessage, v0.9 pasos de subagentes, v0.14 `maquina`/`registrada`, la poda de sesiones fantasma, `limpieza.rs` y la store sin trabas) y la línea de Claude (`animoSesion`/`textoActividad`).
+- `docs/contexto/mod-presencia.md`: campos opcionales de la presencia por versión del mod (v0.4 `actividad`/`agentes`/`preguntas`, v0.6 `procesos`, v0.8 `conversa` y la marca `[avis:…]` de SendMessage, v0.9 pasos de subagentes, v0.14 `maquina`/`registrada`, la poda de sesiones fantasma, `limpieza.rs` y la store sin trabas, v0.15 `remoto` (id de Remote Control) y los campos que se conservan al volver a publicar) y la línea de Claude (`animoSesion`/`textoActividad`).
 - `docs/contexto/control-sesiones.md`: responder preguntas (`respuestas/`, `carreraConDialogo`), mandar mensajes y frenar (v0.10, `ordenes/`, `control.js`), cerrar y «Qué hizo» (v0.11, `transcripcion.rs`, `historial.js`), sesiones dormidas y «Terminar» (v0.12, `terminar.rs`, `dormida`).
 - `docs/contexto/horas.md`: mod v0.13 y widget 0.17: tramos en `~/.claude/oficina/horas/`, qué frena el reloj, `horas.rs`/`horas.js`, módulo «Horas».
 - `docs/contexto/widget-ventana.md`: instalador y `target` fuera de OneDrive, ventana única y formas (acoplada, flotante, tira), tamaño sin zoom (#47), primeros pasos (#10), mod automático (#17), búsqueda de `claude.exe`/`gh`, `gh auth login --web`.
@@ -31,6 +31,7 @@ El detalle de cada área vive en `docs/contexto/`. Antes de tocar un área, leer
 - `docs/contexto/habitos.md`: H1 módulo y datos (`habitos.rs`, `habitos.js`), H2 cola de globos (`globos.js`) y recordatorio, H3 resumen semanal con frase del modelo local.
 - `docs/contexto/proyectos.md`: P1 módulo y carpetas (`proyectos.rs`, la ventana nunca manda rutas), P2 charla del proyecto (instrucciones por archivo, `--resume`), P3 soltar archivos (copia, nunca pisa).
 - `docs/contexto/mascotas.md`: entregas 1 a 6: `especies.js`, evolución (`evolucion.js`), especies nuevas, variantes de subagente, voz y juegos de la marca, Nimbo.
+- `docs/contexto/movil.md`: Avis en el celular (`movil/`, PWA de solo lectura): módulos, rutas `../widget/src`, tokens y `github.js`, navegación por `#/…`, clases que chocan con el SVG del Avi, demo `?demo=…`, íconos.
 
 ## Decisiones tomadas con el usuario
 

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src https://api.github.com; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Avis">
+<title>Avis</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="iconos/icono-192.png" type="image/png">
+<link rel="apple-touch-icon" href="iconos/icono-180.png">
+<link rel="preload" href="../widget/src/fuentes/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../widget/src/fuentes/martian-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../widget/src/avis.css">
+<link rel="stylesheet" href="estilos.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<!-- Íconos de la barra (dirección 9.6), copiados del boceto docs/diseno/bocetos/avis-celular.html -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-sesiones" viewBox="0 0 24 24"><path d="M12 7c3.8 0 6.4 3.1 6.4 6.9 0 3.3-2.8 5.1-6.4 5.1s-6.4-1.8-6.4-5.1C5.6 10.1 8.2 7 12 7Z"/><path d="M12 7V4.2"/><circle cx="12" cy="3.2" r="1"/></symbol>
+  <symbol id="i-horas" viewBox="0 0 24 24"><circle cx="12" cy="12.5" r="8.5"/><path d="M12 8v4.5l3 2"/></symbol>
+  <symbol id="i-equipo" viewBox="0 0 24 24"><path d="M9 8.5c2.9 0 4.8 2.3 4.8 5.2 0 2.5-2.1 3.8-4.8 3.8s-4.8-1.3-4.8-3.8c0-2.9 1.9-5.2 4.8-5.2Z"/><path d="M15.2 6.5c2.7 0 4.5 2.2 4.5 4.9 0 2.1-1.4 3.4-3.4 3.7"/></symbol>
+</svg>
+<div class="franja" aria-hidden="true"></div>
+
+<main id="app" hidden>
+  <section id="p-sesiones" class="pantalla" data-pestana="sesiones" hidden></section>
+  <section id="p-equipo" class="pantalla" data-pestana="equipo" hidden></section>
+  <section id="p-horas" class="pantalla" data-pestana="horas" hidden></section>
+  <section id="p-consultas" class="pantalla" data-pestana="consultas" hidden></section>
+</main>
+
+<div id="encima" class="encima" hidden><div class="pantalla"></div></div>
+
+<div id="configurar" hidden><div class="pantalla"></div></div>
+
+<nav class="barra" aria-label="Secciones" hidden>
+  <div class="pildora">
+    <span class="lente" aria-hidden="true"></span>
+    <a class="tab" href="#/sesiones" data-pestana="sesiones"><svg aria-hidden="true"><use href="#i-sesiones"/></svg><span>Sesiones</span></a>
+    <a class="tab" href="#/equipo" data-pestana="equipo"><svg aria-hidden="true"><use href="#i-equipo"/></svg><span>Equipo</span></a>
+    <a class="tab" href="#/horas" data-pestana="horas"><svg aria-hidden="true"><use href="#i-horas"/></svg><span>Horas</span></a>
+  </div>
+  <a class="lente-btn" href="#/consultas" data-pestana="consultas" aria-label="Consultas"><span class="cara" aria-hidden="true"></span><span class="golpe" aria-hidden="true"></span><b class="badge" aria-hidden="true" hidden></b></a>
+</nav>
+
+<p id="anuncio" class="solo-lector" aria-live="polite"></p>
+</body>
+</html>
