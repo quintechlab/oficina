@@ -100,6 +100,8 @@ type Inicio = { clave: string; inicio: string; en: number }
 // Variables del módulo: arrancan de cero en cada recarga; lo durable va a $.store.
 let config: Config
 let yo: Yo | null = null
+/** El id de máquina de esta sesión si la store no lo pudo guardar (ver `idMaquina`). */
+let maquinaEnMemoria: string | null = null
 let ocupado = false
 let ultimaPublicacion = ''
 const cacheTareas = new Map<string, { en: number; tarea: Tarea }>()
@@ -170,17 +172,36 @@ async function git($: EngineInterface, args: readonly string[], cwd: string): Pr
   return r.exitCode === 0 ? r.stdout : ''
 }
 
+// ------------------------------------------------------------------ store sin trabas (v0.14)
+/**
+ * Lee una clave de `$.store`; si la store no se puede leer, `defecto`. El 01/12 un apagón dejó el
+ * archivo de la store en nulos y cada `get` fallaba: el mod dejó de publicar en todas las sesiones.
+ * Lo que guarda la store es comodidad (quién soy, inicios, nota); publicar nunca depende de ella.
+ */
+async function leerStore<T>($: EngineInterface, clave: string, defecto: T): Promise<T> {
+  try {
+    return ((await $.store.get(clave)) as T | undefined) ?? defecto
+  } catch {
+    return defecto
+  }
+}
+
+/** Guarda en `$.store` sin frenar a quien llama si la store falla (ver `leerStore`). */
+async function guardarStore($: EngineInterface, clave: string, valor: unknown): Promise<void> {
+  await $.store.set(clave, valor).catch(() => undefined)
+}
+
 // ------------------------------------------------------------------ quién soy
 async function obtenerYo($: EngineInterface): Promise<Yo> {
   if (yo) return yo
-  const guardado = (await $.store.get('yo')) as Yo | undefined
+  const guardado = await leerStore<Yo | undefined>($, 'yo', undefined)
   if (guardado?.login) {
     yo = { login: guardado.login, nombre: config.nombres[guardado.login.toLowerCase()] ?? guardado.nombre }
     return yo
   }
   const u = await ghJson<{ login: string; name: string | null }>($, ['api', 'user'])
   yo = { login: u.login, nombre: config.nombres[u.login.toLowerCase()] ?? u.name ?? u.login }
-  await $.store.set('yo', yo)
+  await guardarStore($, 'yo', yo)
   return yo
 }
 
@@ -243,22 +264,22 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
   const quien = await obtenerYo($)
   const local = await leerLocal($)
   const sesion = await $.session.id()
-  const ajustes = ((await $.store.get('ajustes')) as Ajustes | undefined) ?? {}
+  const ajustes = await leerStore<Ajustes>($, 'ajustes', {})
   const tarea = ajustes.tareas?.[sesion] ?? tareaDesdeRama(local.rama)
   const ahoraMs = await $.clock.now()
   const ahora = new Date(ahoraMs).toISOString()
 
   const clave = `${local.repo ?? '-'}#${tarea ?? '-'}`
-  const inicios = ((await $.store.get('inicios')) as Record<string, Inicio> | undefined) ?? {}
+  const inicios = await leerStore<Record<string, Inicio>>($, 'inicios', {})
   const previo = inicios[sesion]
   const inicio = previo && previo.clave === clave ? previo.inicio : ahora
   inicios[sesion] = { clave, inicio, en: ahoraMs }
   for (const [id, v] of Object.entries(inicios)) if (ahoraMs - v.en > 24 * 3600000) delete inicios[id]
-  await $.store.set('inicios', inicios)
-  const tareas = ((await $.store.get('tareas')) as Record<string, string> | undefined) ?? {}
+  await guardarStore($, 'inicios', inicios)
+  const tareas = await leerStore<Record<string, string>>($, 'tareas', {})
   if (tarea && !tareas[clave]) {
     tareas[clave] = ahora
-    await $.store.set('tareas', tareas)
+    await guardarStore($, 'tareas', tareas)
   }
 
   const p: Presencia = {
@@ -316,13 +337,14 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
 /**
  * Id al azar de esta máquina (v0.14): se crea una vez y queda en `$.store`, que comparten todas las
  * sesiones de la máquina. Se lee cada vez para que, si dos sesiones lo crean a la par, gane el guardado.
+ * Si la store falla, el de esta sesión queda en memoria: estable mientras dure la sesión.
  */
 async function idMaquina($: EngineInterface): Promise<string> {
-  const guardada = await $.store.get('maquina')
+  const guardada = await leerStore<unknown>($, 'maquina', undefined)
   if (typeof guardada === 'string' && guardada) return guardada
-  const nueva = `${(await $.clock.now()).toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-  await $.store.set('maquina', nueva)
-  return nueva
+  maquinaEnMemoria ??= `${(await $.clock.now()).toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  await guardarStore($, 'maquina', maquinaEnMemoria)
+  return maquinaEnMemoria
 }
 
 /**
@@ -919,7 +941,7 @@ export const register: Register = (on, options) => {
   for (const comando of COMANDOS) on('command.run', { command: comando }, async ($, e) => {
     const [verbo, ...resto] = e.args.trim().split(/\s+/)
     const argumento = resto.join(' ').trim()
-    const ajustes = ((await $.store.get('ajustes')) as Ajustes | undefined) ?? {}
+    const ajustes = await leerStore<Ajustes>($, 'ajustes', {})
     switch ((verbo ?? '').toLowerCase()) {
       case '':
         // El panel vive en el widget de escritorio Avis, no en la sesión

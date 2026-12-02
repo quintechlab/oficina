@@ -872,12 +872,21 @@ async function abrirSesion(
     previos?: Record<string, string>
     /** Un repositorio de git con esta rama (la lee cada publicación); sin esto, una carpeta sin git. */
     rama?: () => string
+    /** La store del mod no se puede leer ni escribir (un apagón la dejó en nulos, 01/12). */
+    storeRota?: boolean
   } = {},
 ) {
   const reloj = mock.clock(on, { now: ARRANQUE })
   // Por omisión, una sesión de terminal (lo que Claude Code pone en CLAUDE_CODE_ENTRYPOINT)
   mock.env(on, { USERPROFILE: CASA, CLAUDE_CODE_ENTRYPOINT: opciones.entrada ?? 'cli' })
-  mock.store(on, { yo: { login: 'nicoequintana', nombre: 'Quintana' } })
+  if (opciones.storeRota) {
+    const rota = () => {
+      throw new Error('Unexpected token in JSON')
+    }
+    on('store.get', rota)
+    on('store.set', rota)
+    on('store.delete', rota)
+  } else mock.store(on, { yo: { login: 'nicoequintana', nombre: 'Quintana' } })
   const archivos = new Map<string, string>(Object.entries(opciones.previos ?? {}))
   const escrituras: string[] = []
   /** Cada `$.fs.read`: el motor anota en stderr cada lectura que falla. */
@@ -898,6 +907,10 @@ async function abrirSesion(
       return { value: { exitCode: 0, stdout: e.argv.includes('branch') ? `${rama()}\n` : '', stderr: '' } } as never
     }
     if (!opciones.conGh) return { value: { exitCode: 1, stdout: '', stderr: 'sin gh en la prueba' } } as never
+    // Quién soy, cuando la store no lo tiene
+    if (e.argv[1] === 'api' && e.argv[2] === 'user') {
+      return { value: { exitCode: 0, stdout: '{"login":"nicoequintana","name":null}', stderr: '' } } as never
+    }
     // Con gh: el Issue no tiene comentarios y cada POST o PATCH guarda el cuerpo publicado
     const cuerpo = e.argv.find(a => a.startsWith('body='))
     if (cuerpo) comentarios.push(cuerpo.slice('body='.length))
@@ -1582,6 +1595,17 @@ test('al cerrar la sesión se cierra el tramo abierto, y tras /clear la sesión 
   expect(nueva?.tramos.length).toBe(1)
   // La sesión vieja no se reabre
   expect(s.horas()?.tramos.length).toBe(1)
+})
+
+test('si la store del mod no se puede leer ni escribir, la sesión igual publica', async ($, on) => {
+  const s = await abrirSesion($, on, { conGh: true, storeRota: true })
+  await s.reloj.advance(15000)
+  expect(s.presencia()?.usuario).toBe('nicoequintana')
+  expect(s.comentarios.length > 0).toBe(true)
+  // El latido local sigue: la hora del archivo se renueva
+  const antes = s.presencia()?.actualizado
+  await s.reloj.advance(60000)
+  expect(s.presencia()?.actualizado === antes).toBe(false)
 })
 
 test('el tiempo trabajado nunca viaja en el comentario de GitHub', async ($, on) => {
