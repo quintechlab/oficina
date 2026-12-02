@@ -69,13 +69,23 @@
 
 /* ------------------------------------------------------------------ base */
 *, *::before, *::after { box-sizing: border-box }
+/*
+ * La página no se desplaza: lo hacen #app, #configurar y .encima. En iOS 26 (Safari y Chrome),
+ * desplazar el documento esconde las barras del navegador, y al recargar la página quedaba corrida
+ * para arriba, con un hueco debajo de la barra de vidrio (02/12). Sin desplazar el documento, las
+ * barras del navegador no cambian y la barra queda pegada abajo.
+ */
 html {
+  height: 100%; overflow: hidden; overscroll-behavior: none;
   background: var(--negro); color-scheme: dark; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+#app, #configurar, .encima {
+  position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain;
   /* El foco nunca queda debajo de la barra ni de la franja (form-factor-adaptation) */
   scroll-padding-top: var(--franja); scroll-padding-bottom: var(--aire-abajo);
 }
 body {
-  margin: 0; min-height: 100dvh; background: var(--negro); color: var(--crema);
+  margin: 0; height: 100%; overflow: hidden; background: var(--negro); color: var(--crema);
   font: var(--tm-cuerpo); -webkit-font-smoothing: antialiased; overflow-wrap: break-word;
   -webkit-tap-highlight-color: transparent;
 }
@@ -100,10 +110,7 @@ h1[tabindex="-1"]:focus { outline: none }
   max-width: 520px; margin: 0 auto;
   padding: var(--franja) var(--margen-d) var(--aire-abajo) var(--margen-i);
 }
-.encima {
-  position: fixed; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain;
-  background: var(--negro); -webkit-overflow-scrolling: touch;
-}
+.encima { z-index: 5; background: var(--negro) }
 #configurar .pantalla { padding-bottom: calc(40px + env(safe-area-inset-bottom)); padding-top: calc(var(--franja) + 18px) }
 
 /* ------------------------------------------------------------------ título grande y línea de estado */

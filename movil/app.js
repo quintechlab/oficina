@@ -374,12 +374,12 @@ function colocarLente(animado) {
  * (11.3). Cada pestaña recuerda su desplazamiento.
  */
 function mostrarPestana(p, { base = 0 } = {}) {
-  if (st.pestana && !el.sec[st.pestana].hidden) st.scroll[st.pestana] = scrollY
+  if (st.pestana && !el.sec[st.pestana].hidden) st.scroll[st.pestana] = el.app.scrollTop
   for (const q of PESTANAS) el.sec[q].hidden = q !== p
   st.pestana = p
   guardarPestana(p)
   marcarPestana(p, true)
-  scrollTo(0, st.scroll[p] ?? 0)
+  el.app.scrollTop = st.scroll[p] ?? 0
   if (!st.visitadas.has(p)) {
     st.visitadas.add(p)
     M.escalera(el.sec[p], { base })
@@ -397,7 +397,7 @@ async function cambiarPestana(p) {
   }
   // La misma pestaña: solo si ya está a la vista y no hay otro cambio en curso (st.marcada es el destino)
   if (p === st.pestana && p === st.marcada) {
-    scrollTo({ top: 0, behavior: hayMovimiento() ? 'smooth' : 'auto' })
+    el.app.scrollTo({ top: 0, behavior: hayMovimiento() ? 'smooth' : 'auto' })
     return
   }
   history.replaceState(null, '', `#/${p}`)
@@ -408,7 +408,7 @@ async function cambiarPestana(p) {
     M.fundir(el.sec[p])
     return
   }
-  st.scroll[st.pestana] = scrollY
+  st.scroll[st.pestana] = el.app.scrollTop
   await M.sale(el.sec[st.pestana])
   if (turno !== st.turno) return
   mostrarPestana(p)
@@ -537,7 +537,7 @@ function mostrarConfigurar() {
   const instalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
   el.confP.innerHTML = V.pantallaConfigurar(instalada)
   history.replaceState(null, '', '#/configurar')
-  scrollTo(0, 0)
+  el.conf.scrollTop = 0
   M.escalera(el.confP, { base: 100 })
   actualizarGuardar(el.confP)
 }
