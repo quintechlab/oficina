@@ -35,6 +35,8 @@ import {
   MAX_PASOS,
   podarSubagentes,
   ponerSesion,
+  podarFantasmas,
+  sesionesAbiertas,
   preguntaDesdeEntrada,
   quitarSesion,
   unirComentarios,
@@ -200,6 +202,44 @@ test('otra sesión activa en otro repositorio se lista aparte', async () => {
   const elegida = elegirPrincipal(ponerSesion(ponerSesion(null, crm, ahora), web, ahora), ahora)
   expect(elegida.presencia.sesion).toBe('crm')
   expect(elegida.otras.map(o => o.sesion)).toEqual(['web'])
+})
+
+test('las sesiones abiertas salen del registro de Claude Code; sin la propia no hay registro confiable', async () => {
+  const archivo = (sessionId: string) => JSON.stringify({ pid: 1, sessionId, cwd: 'C:\\x', kind: 'interactive' })
+  expect(sesionesAbiertas([archivo('a'), archivo('b'), 'roto', null, '{"pid":3}'], 'a')).toEqual(new Set(['a', 'b']))
+  // La sesión que pregunta no figura: el registro cambió de forma o no se pudo leer, no se poda nada
+  expect(sesionesAbiertas([archivo('b')], 'a')).toBe(null)
+  expect(sesionesAbiertas([], 'a')).toBe(null)
+})
+
+test('se descartan las sesiones de esta máquina que Claude Code ya no tiene abiertas', async () => {
+  const ahora = Date.parse(AHORA)
+  const haceMin = (m: number) => new Date(ahora - m * 60000).toISOString()
+  const quintana = { usuario: 'nicoequintana', nombre: 'Quintana' }
+  const viva = presencia({ ...quintana, sesion: 'viva', maquina: 'm1', registrada: true, actualizado: haceMin(30) })
+  const fantasma = presencia({ ...quintana, sesion: 'fantasma', maquina: 'm1', registrada: true, actualizado: haceMin(30) })
+  const recien = presencia({ ...quintana, sesion: 'recien', maquina: 'm1', registrada: true, actualizado: haceMin(1) })
+  // Abierta, pero cuando publicó no se encontró en el registro (otra superficie, otra forma del
+  // registro): nadie la puede dar por cerrada, sigue la regla de las 12 h
+  const noRegistrada = presencia({ ...quintana, sesion: 'escritorio', maquina: 'm1', actualizado: haceMin(30) })
+  const otraMaquina = presencia({ ...quintana, sesion: 'notebook', maquina: 'm2', registrada: true, actualizado: haceMin(30) })
+  const sinMaquina = presencia({ ...quintana, sesion: 'vieja', actualizado: haceMin(30) })
+  const propia = presencia({ ...quintana, sesion: 'propia', maquina: 'm1', registrada: true, actualizado: AHORA })
+  const c: ComentarioPresencia = {
+    v: 2,
+    ...quintana,
+    ausente: false,
+    actualizado: AHORA,
+    sesiones: [viva, fantasma, recien, noRegistrada, otraMaquina, sinMaquina, propia],
+  }
+  const abiertas = new Set(['viva', 'propia'])
+  // Solo cae la de esta máquina que estaba registrada y ya no; la que publicó hace menos de 2 min se espera
+  expect(podarFantasmas(c, 'm1', abiertas, ahora).sesiones.map(s => s.sesion)).toEqual(['viva', 'recien', 'escritorio', 'notebook', 'vieja', 'propia'])
+  // Sin registro confiable no se toca nada
+  expect(podarFantasmas(c, 'm1', null, ahora)).toEqual(c)
+  // La máquina y el registro viajan en el comentario: la próxima publicación los puede reconocer
+  const leida = extraerComentario(envolverComentario(ponerSesion(null, propia, ahora)))?.sesiones[0]
+  expect([leida?.maquina, leida?.registrada]).toEqual(['m1', true])
 })
 
 test('todas las sesiones vivas se listan, la principal primero, aunque compartan repositorio', async () => {
@@ -842,13 +882,37 @@ async function abrirSesion(
     previos?: Record<string, string>
     /** Un repositorio de git con esta rama (la lee cada publicación); sin esto, una carpeta sin git. */
     rama?: () => string
+    /** La store del mod no se puede leer ni escribir (un apagón la dejó en nulos, 01/12). */
+    storeRota?: boolean
+    /** La store no se puede leer pero sí escribir: cada guardado queda en `guardadosStore`. */
+    storeNoSeLee?: boolean
+    /** Las sesiones que Claude Code tiene registradas en `~/.claude/sessions` (sin esto, no hay registro). */
+    registro?: string[]
   } = {},
 ) {
   const reloj = mock.clock(on, { now: ARRANQUE })
   // Por omisión, una sesión de terminal (lo que Claude Code pone en CLAUDE_CODE_ENTRYPOINT)
   mock.env(on, { USERPROFILE: CASA, CLAUDE_CODE_ENTRYPOINT: opciones.entrada ?? 'cli' })
-  mock.store(on, { yo: { login: 'nicoequintana', nombre: 'Quintana' } })
+  const guardadosStore: string[] = []
+  if (opciones.storeRota || opciones.storeNoSeLee) {
+    const rota = () => {
+      throw new Error('Unexpected token in JSON')
+    }
+    on('store.get', rota)
+    on('store.set', opciones.storeRota ? rota : (_, e) => (guardadosStore.push(e.key), { value: undefined }) as never)
+    on('store.delete', rota)
+  } else mock.store(on, { yo: { login: 'nicoequintana', nombre: 'Quintana' } })
   const archivos = new Map<string, string>(Object.entries(opciones.previos ?? {}))
+  const carpetaRegistro = 'C:/Users/prueba/.claude/sessions'
+  ;(opciones.registro ?? []).forEach((id, i) =>
+    archivos.set(`${carpetaRegistro}/${100 + i}.json`, JSON.stringify({ pid: 100 + i, sessionId: id })),
+  )
+  if (opciones.registro) {
+    on('fs.list', (_, e) => {
+      if (e.path.replace(/\\/g, '/') !== carpetaRegistro) throw new Error('no existe')
+      return { value: opciones.registro!.map((_, i) => ({ name: `${100 + i}.json`, kind: 'file', size: 1 })) } as never
+    })
+  }
   const escrituras: string[] = []
   /** Cada `$.fs.read`: el motor anota en stderr cada lectura que falla. */
   const lecturas: string[] = []
@@ -868,6 +932,10 @@ async function abrirSesion(
       return { value: { exitCode: 0, stdout: e.argv.includes('branch') ? `${rama()}\n` : '', stderr: '' } } as never
     }
     if (!opciones.conGh) return { value: { exitCode: 1, stdout: '', stderr: 'sin gh en la prueba' } } as never
+    // Quién soy, cuando la store no lo tiene
+    if (e.argv[1] === 'api' && e.argv[2] === 'user') {
+      return { value: { exitCode: 0, stdout: '{"login":"nicoequintana","name":null}', stderr: '' } } as never
+    }
     // Con gh: el Issue no tiene comentarios y cada POST o PATCH guarda el cuerpo publicado
     const cuerpo = e.argv.find(a => a.startsWith('body='))
     if (cuerpo) comentarios.push(cuerpo.slice('body='.length))
@@ -916,6 +984,7 @@ async function abrirSesion(
   return {
     reloj,
     archivos,
+    guardadosStore,
     comentarios,
     escrituras,
     lecturas,
@@ -1552,6 +1621,48 @@ test('al cerrar la sesión se cierra el tramo abierto, y tras /clear la sesión 
   expect(nueva?.tramos.length).toBe(1)
   // La sesión vieja no se reabre
   expect(s.horas()?.tramos.length).toBe(1)
+})
+
+test('si la store del mod no se puede leer ni escribir, la sesión igual publica', async ($, on) => {
+  const s = await abrirSesion($, on, { conGh: true, storeRota: true })
+  await s.reloj.advance(15000)
+  expect(s.presencia()?.usuario).toBe('nicoequintana')
+  expect(s.comentarios.length > 0).toBe(true)
+  // El latido local sigue: la hora del archivo se renueva
+  const antes = s.presencia()?.actualizado
+  await s.reloj.advance(60000)
+  expect(s.presencia()?.actualizado === antes).toBe(false)
+})
+
+test('si la store no se puede leer, la sesión no pisa lo que guardaron las otras', async ($, on) => {
+  const s = await abrirSesion($, on, { conGh: true, storeNoSeLee: true })
+  await s.reloj.advance(15000)
+  expect(s.comentarios.length > 0).toBe(true)
+  // `yo` sí: es el valor entero, recién traído de GitHub. Inicios, tareas, máquina y ajustes no
+  expect(s.guardadosStore.filter(k => k !== 'yo')).toEqual([])
+  const tarea = (await $.command.run({ command: 'avis', args: 'tarea 5' } as never)) as { text?: string }
+  expect(tarea.text).toContain('No se pudo leer')
+  expect(s.guardadosStore.filter(k => k !== 'yo')).toEqual([])
+})
+
+test('con la store rota, /avis nota avisa en vez de fallar', async ($, on) => {
+  await abrirSesion($, on, { conGh: true, storeRota: true })
+  const nota = (await $.command.run({ command: 'avis', args: 'nota hola' } as never)) as { text?: string }
+  expect(nota.text).toContain('No se pudo leer')
+})
+
+test('la entrada publicada dice si la sesión estaba en el registro de Claude Code', async ($, on) => {
+  const registrada = await abrirSesion($, on, { conGh: true, registro: [SESION, 'otra'] })
+  await registrada.reloj.advance(15000)
+  const ultima = (s: { comentarios: string[] }) => extraerComentario(s.comentarios.at(-1) ?? '')?.sesiones.find(x => x.sesion === SESION)
+  expect(ultima(registrada)?.registrada).toBe(true)
+})
+
+test('sin registro de Claude Code la entrada no se marca registrada', async ($, on) => {
+  const s = await abrirSesion($, on, { conGh: true })
+  await s.reloj.advance(15000)
+  const propia = extraerComentario(s.comentarios.at(-1) ?? '')?.sesiones.find(x => x.sesion === SESION)
+  expect(propia?.registrada).toBe(undefined)
 })
 
 test('el tiempo trabajado nunca viaja en el comentario de GitHub', async ($, on) => {
