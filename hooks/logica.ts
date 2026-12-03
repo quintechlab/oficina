@@ -884,14 +884,39 @@ export type DestinoBuzon = { login: string; sesion: string; pendientes: readonly
 export type RespuestaBuzon = { comentario: number; pregunta: string; archivo: RespuestaWidget }
 
 /**
- * La ruta de `gh api` con los comentarios del buzón desde la pregunta pendiente más vieja; null sin
- * preguntas pendientes o si `login` no tiene la forma de un login de GitHub.
+ * Margen de la consulta al buzón: GitHub compara `since` con el `updated_at` de su propio reloj, y
+ * `desde` sale del reloj de la PC; si la PC adelanta, sin margen se perdería una respuesta rápida.
+ */
+export const MS_MARGEN_BUZON = 5 * 60000
+
+/**
+ * La ruta de `gh api` con los comentarios del buzón desde 5 min antes de la pregunta pendiente más
+ * vieja; null sin preguntas pendientes o si `login` no tiene la forma de un login de GitHub.
  */
 export function consultaBuzon(login: string, pendientes: readonly Pregunta[]): string | null {
   if (!FORMA_LOGIN.test(login)) return null
-  const desde = pendientes.map(p => p.desde).filter(d => !Number.isNaN(Date.parse(d))).sort((a, b) => Date.parse(a) - Date.parse(b))[0]
-  if (!desde) return null
-  return `repos/${login}/${REPO_BUZON}/issues/${ISSUE_BUZON}/comments?since=${encodeURIComponent(desde)}&per_page=100`
+  const desde = Math.min(...pendientes.map(p => Date.parse(p.desde)).filter(ms => !Number.isNaN(ms)))
+  if (!Number.isFinite(desde)) return null
+  const since = new Date(desde - MS_MARGEN_BUZON).toISOString()
+  return `repos/${login}/${REPO_BUZON}/issues/${ISSUE_BUZON}/comments?since=${encodeURIComponent(since)}&per_page=100`
+}
+
+/**
+ * La ruta de `gh api` para limpiar el buzón: sin `since`, así trae también lo que la ventana de las
+ * preguntas no ve (GitHub lista los más viejos primero). null si el login no es válido.
+ */
+export function consultaLimpiezaBuzon(login: string): string | null {
+  return FORMA_LOGIN.test(login) ? `repos/${login}/${REPO_BUZON}/issues/${ISSUE_BUZON}/comments?per_page=100` : null
+}
+
+/** Fallas seguidas de la consulta al buzón (cortes de red, 5xx) antes de dejar de mirar hasta la próxima pregunta. */
+export const FALLAS_SEGUIDAS_BUZON = 5
+/** Veces que se intenta borrar un comentario del buzón antes de dejarlo para otra sesión. */
+export const INTENTOS_BORRADO_BUZON = 3
+
+/** Si el error de gh dice que no hay acceso al buzón (401, 403, 404): no tiene sentido reintentar. */
+export function errorPermanenteBuzon(mensaje: string): boolean {
+  return /\bHTTP 40[134]\b/.test(mensaje)
 }
 
 /** La ruta de `gh api -X DELETE` de un comentario del buzón; null si el login o el id no son válidos. */
@@ -954,10 +979,13 @@ export function respuestaDelBuzon(comentario: unknown, t: DestinoBuzon): Respues
   }
   if (Array.isArray(d.libres) && d.libres.length > pregunta.items.length) return { error: 'demasiados libres' }
   const libres = Array.isArray(d.libres) ? d.libres.filter((l): l is string => typeof l === 'string') : []
+  // La hora la puso el reloj del celular y `desde` el de la PC: un celular atrasado no deja la
+  // respuesta «anterior a la pregunta». Es seguro: el comentario ya está atado a esta pregunta pendiente
+  const tocadoEn = Date.parse(d.tocadoEn) < Date.parse(pregunta.desde) ? pregunta.desde : d.tocadoEn
   return {
     comentario: propio.id,
     pregunta: pregunta.id,
-    archivo: { v: 1, origen: 'celular', tocadoEn: d.tocadoEn, answers: d.answers as Record<string, string>, libres },
+    archivo: { v: 1, origen: 'celular', tocadoEn, answers: d.answers as Record<string, string>, libres },
   }
 }
 
@@ -992,7 +1020,7 @@ export function leerBuzon(
  * sensible) no se acumule en el Issue: los propios con la marca que son de esta sesión y cuya
  * pregunta ya no está pendiente, y los propios con la marca de más de 24 h, de cualquier sesión. Uno
  * de otra sesión más nuevo nunca: otra sesión abierta de la misma persona lo puede estar esperando.
- * Nunca uno de otra persona. Los que ya se pidió borrar (`pedidos`) no se repiten.
+ * Nunca uno de otra persona. Los que ya se pidió borrar (`pedidos`: en curso, hechos o sin más intentos) no se repiten.
  */
 export function borrablesDelBuzon(lista: unknown, t: DestinoBuzon, ahoraMs: number, pedidos: ReadonlySet<number>): number[] {
   const borrar: number[] = []

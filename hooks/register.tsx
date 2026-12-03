@@ -30,6 +30,10 @@ import {
   leerBuzon,
   borrablesDelBuzon,
   rutaComentarioBuzon,
+  consultaLimpiezaBuzon,
+  errorPermanenteBuzon,
+  FALLAS_SEGUIDAS_BUZON,
+  INTENTOS_BORRADO_BUZON,
   MS_ENTRE_CONSULTAS_BUZON,
   nombreSubagente,
   subagentesEnCurso,
@@ -165,14 +169,23 @@ let colaHoras: Promise<unknown> = Promise.resolve()
 // Buzón del celular (v0.16): las respuestas que el celular deja en el Issue #1 de <login>/avis-privado
 let vigilandoBuzon = false
 let timerBuzon: Timer | null = null
-/** El buzón no respondió (sin repo, sin acceso, gh falló): no se consulta hasta la próxima pregunta. */
+/**
+ * El buzón no responde (sin repo o sin acceso, o 5 fallas seguidas): no se consulta hasta la próxima
+ * pregunta, y mientras tanto la sesión no le dice al celular que puede responder.
+ */
 let buzonSinAcceso = false
+/** Fallas seguidas de la consulta al buzón; un corte pasajero no deja de mirar. */
+let fallasBuzon = 0
+/** La limpieza del buzón entero (sin `since`) ya se hizo en esta sesión. */
+let buzonLimpio = false
 /** Ids de comentarios del buzón ya mirados: ninguno se aplica dos veces. */
 const comentariosVistos = new Set<number>()
 /** Por pregunta, los comentarios del buzón que se escribieron en su archivo: se borran cuando termina. */
 const comentariosAplicados = new Map<string, { login: string; ids: number[] }>()
-/** Comentarios del buzón que ya se pidió borrar: si el borrado falla, no se insiste en cada consulta. */
+/** Comentarios del buzón con el borrado en curso, hecho o sin más intentos: no se vuelven a pedir. */
 const borradosPedidos = new Set<number>()
+/** Borrados que fallaron, por comentario: se reintentan en las consultas siguientes hasta 3 veces. */
+const intentosBorrado = new Map<number, number>()
 
 // ------------------------------------------------------------------ gh
 async function gh($: EngineInterface, args: readonly string[], cwd?: string): Promise<string> {
@@ -337,8 +350,8 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
     preguntas: [...preguntas.values()],
     // Desde la v0.5 el widget puede responder las preguntas de esta sesión
     puedeResponder: true,
-    // Desde la v0.16 también el celular, por el buzón (Issue #1 de <login>/avis-privado)
-    respondeCelular: true,
+    // Desde la v0.16 también el celular, por el buzón (Issue #1 de <login>/avis-privado), mientras se lo pueda leer
+    respondeCelular: !buzonSinAcceso,
     // Desde la v0.6: los procesos en segundo plano que la sesión espera (los de más de 2 h se olvidan)
     procesos: podarVivos(ahoraMs),
     // Desde la v0.8: con qué otras sesiones habla (nunca qué se dicen)
@@ -454,8 +467,9 @@ function esperarCortable($: EngineInterface, ms: number, senal: AbortSignal): Pr
 let rondaBuzon = 0
 
 /**
- * Mira el buzón cada 10 s mientras la sesión tiene preguntas pendientes. Si falla (sin repo, sin
- * acceso o sin gh), para hasta la próxima pregunta y lo anota una sola vez: nunca avisa en bucle.
+ * Mira el buzón cada 10 s mientras la sesión tiene preguntas pendientes. Un corte pasajero no la
+ * frena; sin repo o sin acceso (401, 403, 404), o tras 5 fallas seguidas, para hasta la próxima
+ * pregunta, deja de ofrecerle respuestas al celular y lo anota una sola vez: nunca avisa en bucle.
  */
 function vigilarBuzon($: EngineInterface): void {
   if (vigilandoBuzon || buzonSinAcceso) return
@@ -469,15 +483,24 @@ function vigilarBuzon($: EngineInterface): void {
         void revisarBuzon($).then(
           sigue => {
             if (ronda !== rondaBuzon) return
+            fallasBuzon = 0
             if (sigue) vuelta()
             else dejarDeVigilarBuzon()
           },
           err => {
             if (ronda !== rondaBuzon) return
+            const mensaje = err instanceof Error ? err.message : String(err)
+            fallasBuzon++
+            if (!errorPermanenteBuzon(mensaje) && fallasBuzon < FALLAS_SEGUIDAS_BUZON) {
+              vuelta()
+              return
+            }
             buzonSinAcceso = true
             dejarDeVigilarBuzon()
+            // El celular deja de ofrecer «Enviar» para esta sesión
+            publicarPronto($)
             try {
-              $.ui.log(`oficina: el buzón del celular no respondió (${err instanceof Error ? err.message : String(err)}); se vuelve a mirar con la próxima pregunta`, { to: 'debug' })
+              $.ui.log(`oficina: el buzón del celular no respondió (${mensaje}); se vuelve a mirar con la próxima pregunta`, { to: 'debug' })
             } catch {
               // Registrar nunca rompe la sesión
             }
@@ -504,9 +527,12 @@ function dejarDeVigilarBuzon(): void {
  */
 async function revisarBuzon($: EngineInterface): Promise<boolean> {
   if (preguntas.size === 0) return false
+  // Sin carpeta local no hay dónde dejar la respuesta: no se consulta en vano
+  if (!(await carpetaLocal($))) return false
   const quien = await obtenerYo($)
   const ruta = consultaBuzon(quien.login, [...preguntas.values()])
   if (!ruta) return false
+  if (!buzonLimpio) await limpiarBuzon($, quien.login)
   const lista = await ghJson<unknown>($, ['api', ruta])
   const sesion = await $.session.id()
   // Las pendientes de después de la consulta: una pregunta que terminó mientras gh tardaba ya no se responde
@@ -538,13 +564,32 @@ function borrarDelBuzon($: EngineInterface, pregunta: string): void {
   if (aplicados) borrarComentarios($, aplicados.login, aplicados.ids)
 }
 
-/** Pide borrar cada comentario del buzón una sola vez; si falla, sigue sin avisar. */
+/**
+ * Una vez por sesión, mira el buzón entero (sin `since`) y borra lo propio que ya no sirve: lo de más
+ * de 24 h de cualquier sesión (sesiones cerradas, respuestas que llegaron tarde, borrados que
+ * fallaron) y lo de esta sesión sin pregunta pendiente. Si falla, se reintenta en la próxima consulta.
+ */
+async function limpiarBuzon($: EngineInterface, login: string): Promise<void> {
+  const ruta = consultaLimpiezaBuzon(login)
+  if (!ruta) return
+  const lista = await ghJson<unknown>($, ['api', ruta]).catch(() => null)
+  if (lista === null) return
+  buzonLimpio = true
+  const destino = { login, sesion: await $.session.id(), pendientes: [...preguntas.values()] }
+  borrarComentarios($, login, borrablesDelBuzon(lista, destino, await $.clock.now(), borradosPedidos))
+}
+
+/** Pide borrar cada comentario del buzón; si falla, sigue sin avisar y lo reintenta en otra consulta, hasta 3 veces. */
 function borrarComentarios($: EngineInterface, login: string, ids: readonly number[]): void {
   for (const id of ids) {
     const ruta = rutaComentarioBuzon(login, id)
     if (!ruta || borradosPedidos.has(id)) continue
     borradosPedidos.add(id)
-    void gh($, ['api', '-X', 'DELETE', ruta]).catch(() => undefined)
+    void gh($, ['api', '-X', 'DELETE', ruta]).catch(() => {
+      const intentos = (intentosBorrado.get(id) ?? 0) + 1
+      intentosBorrado.set(id, intentos)
+      if (intentos < INTENTOS_BORRADO_BUZON) borradosPedidos.delete(id)
+    })
   }
 }
 
@@ -1262,6 +1307,7 @@ export const register: Register = (on, options) => {
       cola = cola.then(() => publicar($)).catch(() => undefined)
       // v0.16: el celular la puede responder por el buzón; una pregunta nueva vuelve a probar si antes falló
       buzonSinAcceso = false
+      fallasBuzon = 0
       vigilarBuzon($)
     } else if (e.agentId === undefined) {
       publicarPronto($)

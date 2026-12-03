@@ -55,6 +55,9 @@ import {
   respuestaDelBuzon,
   leerBuzon,
   borrablesDelBuzon,
+  consultaLimpiezaBuzon,
+  errorPermanenteBuzon,
+  FALLAS_SEGUIDAS_BUZON,
   MS_ENTRE_CONSULTAS_BUZON,
   idProcesoDesdeResultado,
   procesoDesdeEntrada,
@@ -800,6 +803,18 @@ test('celular: el autor tiene que ser el login propio, sin distinguir mayúscula
   expect('error' in respuestaDelBuzon({ id: 501, body: cuerpoCelular(DATOS_CELULAR) }, EN_ESTA_SESION)).toBe(true)
 })
 
+// El celular pone la hora con su propio reloj y la PC fija `desde` con el suyo: un celular atrasado
+// no puede dejar una respuesta «anterior a la pregunta» (el comentario ya está atado a esta pregunta)
+test('celular: con el reloj del celular atrasado la respuesta vale igual; la hora nunca queda antes de la pregunta', async () => {
+  const atrasado = respuestaDelBuzon(comentarioCelular({ datos: { tocadoEn: '2026-12-02T23:28:40.000Z' } }), EN_ESTA_SESION)
+  if (!('archivo' in atrasado)) throw new Error(atrasado.error)
+  expect(atrasado.archivo.tocadoEn).toBe(PREGUNTA_CELULAR.desde)
+  expect(validarRespuesta(atrasado.archivo, PREGUNTA_CELULAR)).toEqual({ answers: { '¿Dónde mostramos el precio mayorista?': 'Debajo del precio de lista' } })
+  // Con el reloj al día se conserva la hora del celular
+  const alDia = respuestaDelBuzon(comentarioCelular({ datos: { tocadoEn: '2026-12-02T23:30:00.000Z' } }), EN_ESTA_SESION)
+  expect('archivo' in alDia && alDia.archivo.tocadoEn).toBe('2026-12-02T23:30:00.000Z')
+})
+
 test('celular: un comentario para otra sesión o para una pregunta que no está pendiente se descarta', async () => {
   expect('error' in respuestaDelBuzon(comentarioCelular({ datos: { sesion: 'otra-sesion' } }), EN_ESTA_SESION)).toBe(true)
   expect('error' in respuestaDelBuzon(comentarioCelular({ datos: { pregunta: 'toolu_99Desconocida' } }), EN_ESTA_SESION)).toBe(true)
@@ -870,13 +885,29 @@ test('celular: de la lista del buzón se aplica cada comentario una sola vez, el
   expect(leerBuzon({ message: 'Not Found' }, t, new Set())).toEqual({ aplicar: [], descartados: [] })
 })
 
-test('celular: la consulta del buzón pide los comentarios desde la pregunta pendiente más vieja', async () => {
+// `since` se compara en GitHub con su reloj: 5 min de margen cubren una PC adelantada. Lo repetido
+// no se aplica dos veces (comentarios vistos, sesión y pregunta pendiente)
+test('celular: la consulta del buzón pide los comentarios desde 5 min antes de la pregunta pendiente más vieja', async () => {
   expect(consultaBuzon('nicoequintana', [PREGUNTA_CELULAR, OTRA_PREGUNTA])).toBe(
-    `repos/nicoequintana/avis-privado/issues/1/comments?since=${encodeURIComponent('2026-12-02T23:20:00.000Z')}&per_page=100`,
+    `repos/nicoequintana/avis-privado/issues/1/comments?since=${encodeURIComponent('2026-12-02T23:15:00.000Z')}&per_page=100`,
   )
   // Sin preguntas pendientes no hay nada que consultar; un login que no es de GitHub no arma una ruta
   expect(consultaBuzon('nicoequintana', [])).toBe(null)
   expect(consultaBuzon('../otro/repo', [PREGUNTA_CELULAR])).toBe(null)
+})
+
+test('celular: la limpieza del buzón pide los comentarios sin `since`, los más viejos primero', async () => {
+  expect(consultaLimpiezaBuzon('nicoequintana')).toBe('repos/nicoequintana/avis-privado/issues/1/comments?per_page=100')
+  expect(consultaLimpiezaBuzon('../otro/repo')).toBe(null)
+})
+
+test('celular: sin acceso (401, 403, 404) el buzón no se vuelve a probar; un corte de red o un 5xx, sí', async () => {
+  for (const m of ['gh: Not Found (HTTP 404)', 'gh: Resource not accessible by personal access token (HTTP 403)', 'gh: Bad credentials (HTTP 401)']) {
+    expect(errorPermanenteBuzon(m)).toBe(true)
+  }
+  for (const m of ['gh: Server Error (HTTP 502)', 'error connecting to api.github.com', 'gh api falló']) {
+    expect(errorPermanenteBuzon(m)).toBe(false)
+  }
 })
 
 test('celular: se borran los comentarios propios de esta sesión ya sin pregunta pendiente y los de más de 24 h', async () => {
@@ -894,7 +925,7 @@ test('celular: se borran los comentarios propios de esta sesión ya sin pregunta
     comentarioCelular({ id: 17, creado: viejo, body: 'Nota suelta sin la marca' }), // propio sin la marca: no es del buzón
   ]
   expect(borrablesDelBuzon(lista, EN_ESTA_SESION, ahora, new Set())).toEqual([10, 13, 14])
-  // Un borrado ya pedido no se vuelve a pedir (si falló, no se insiste en cada consulta)
+  // Un borrado en curso, hecho o que ya agotó sus intentos no se vuelve a pedir
   expect(borrablesDelBuzon(lista, EN_ESTA_SESION, ahora, new Set([10, 13]))).toEqual([14])
   expect(borrablesDelBuzon({ message: 'Not Found' }, EN_ESTA_SESION, ahora, new Set())).toEqual([])
 })
@@ -1130,11 +1161,13 @@ async function abrirSesion(
     buzon?: () => { comentarios: unknown[] } | { error: string }
     /** Borrar un comentario del buzón falla. */
     borrarFalla?: boolean
+    /** Sin USERPROFILE ni HOME: la sesión no tiene carpeta local. */
+    sinCasa?: boolean
   } = {},
 ) {
   const reloj = mock.clock(on, { now: ARRANQUE })
   // Por omisión, una sesión de terminal (lo que Claude Code pone en CLAUDE_CODE_ENTRYPOINT)
-  mock.env(on, { USERPROFILE: CASA, CLAUDE_CODE_ENTRYPOINT: opciones.entrada ?? 'cli' })
+  mock.env(on, { ...(opciones.sinCasa ? {} : { USERPROFILE: CASA }), CLAUDE_CODE_ENTRYPOINT: opciones.entrada ?? 'cli' })
   const guardadosStore: string[] = []
   if (opciones.storeRota || opciones.storeNoSeLee) {
     const rota = () => {
@@ -1169,8 +1202,9 @@ async function abrirSesion(
   const rama = opciones.rama
   on('session.repo', () => ({ value: rama ? { root: 'C:/proyectos/demo', remote: 'git@github.com:quintechlab/demo.git' } : null }) as never)
   const comentarios: string[] = []
-  /** Cada consulta al buzón del celular y cada comentario borrado (la ruta de `gh api`). */
+  /** Cada consulta al buzón del celular, cada limpieza (la consulta sin `since`) y cada comentario borrado (la ruta de `gh api`). */
   const consultasBuzon: string[] = []
+  const limpiezasBuzon: string[] = []
   const borrados: string[] = []
   on('process.run', (_, e) => {
     if (rama && e.argv[0] === 'git') {
@@ -1182,10 +1216,14 @@ async function abrirSesion(
         borrados.push(rutaBuzon)
         return { value: opciones.borrarFalla ? { exitCode: 1, stdout: '', stderr: 'HTTP 502' } : { exitCode: 0, stdout: '', stderr: '' } } as never
       }
-      consultasBuzon.push(rutaBuzon)
+      ;(rutaBuzon.includes('since=') ? consultasBuzon : limpiezasBuzon).push(rutaBuzon)
       const r = opciones.buzon()
       return { value: 'error' in r ? { exitCode: 1, stdout: '', stderr: r.error } : { exitCode: 0, stdout: JSON.stringify(r.comentarios), stderr: '' } } as never
     }
+    // Sin buzón en la prueba, la cuenta no tiene avis-privado: la sesión deja de consultarlo enseguida.
+    // Importa también porque las sesiones de pruebas anteriores siguen vivas en el motor y usan estos
+    // handlers: con un error pasajero seguirían consultando y se meterían en esta prueba
+    if (rutaBuzon) return { value: { exitCode: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' } } as never
     if (!opciones.conGh) return { value: { exitCode: 1, stdout: '', stderr: 'sin gh en la prueba' } } as never
     // Quién soy, cuando la store no lo tiene
     if (e.argv[1] === 'api' && e.argv[2] === 'user') {
@@ -1242,6 +1280,7 @@ async function abrirSesion(
     guardadosStore,
     comentarios,
     consultasBuzon,
+    limpiezasBuzon,
     borrados,
     escrituras,
     lecturas,
@@ -1959,6 +1998,9 @@ function preguntarEnSesion($: Engine, id = 'toolu_01AvisCelular') {
     contestada = true
     return r
   })
+  // Una pregunta que queda abierta puede rechazarse cuando su prueba ya terminó (el motor de esa
+  // prueba ya no tiene `tool.call`): no es de ninguna prueba. Quien hace `await` la ve igual
+  llamada.catch(() => undefined)
   return { llamada, contestada: () => contestada }
 }
 
@@ -1986,7 +2028,7 @@ test('celular: la respuesta del buzón llega a Claude como la del widget, el com
   await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON + MS_ENTRE_LECTURAS)
   expect(q.contestada()).toBe(true)
   expect(await q.llamada).toEqual({ result: { questions: PREGUNTAS_CELULAR, answers: { '¿Dónde mostramos el precio mayorista?': 'Debajo del precio de lista' } } })
-  expect(s.consultasBuzon[0]).toBe(`repos/nicoequintana/avis-privado/issues/1/comments?since=${encodeURIComponent(desde)}&per_page=100`)
+  expect(s.consultasBuzon[0]).toBe(`repos/nicoequintana/avis-privado/issues/1/comments?since=${encodeURIComponent(enIso(Date.parse(desde) - 5 * 60000))}&per_page=100`)
   await s.reloj.settle()
   // El archivo de respuestas se usó como el del widget: escrito por el buzón y marcado consumido
   expect(s.escrituras.filter(r => r === RUTA_RESPUESTA).length).toBe(2)
@@ -1998,7 +2040,7 @@ test('celular: la respuesta del buzón llega a Claude como la del widget, el com
   expect(s.consultasBuzon.length).toBe(consultas)
 })
 
-test('celular: si no se puede borrar el comentario, la respuesta igual llega y no se reintenta', async ($, on) => {
+test('celular: si no se puede borrar el comentario, la respuesta igual llega', async ($, on) => {
   dialogoAbierto(on)
   const s = await abrirSesion($, on, { buzon: () => ({ comentarios: [comentarioCelular({ id: 79, datos: { sesion: SESION, tocadoEn: enIso(ARRANQUE + 60000) } })] }), borrarFalla: true })
   const q = preguntarEnSesion($)
@@ -2036,20 +2078,83 @@ test('celular: un comentario de otra persona o para otra sesión nunca llega al 
   expect(s.borrados).toEqual([])
 })
 
-test('celular: al consultar, borra una sola vez lo propio de esta sesión que ya no sirve, y no lo de otra sesión reciente', async ($, on) => {
+test('celular: al consultar, borra lo propio de esta sesión que ya no sirve, y no lo de otra sesión reciente', async ($, on) => {
   dialogoAbierto(on)
   const lista = [
-    comentarioCelular({ id: 90, datos: { sesion: SESION, pregunta: 'toolu_03YaRespondida' } }),
-    comentarioCelular({ id: 91, datos: { pregunta: 'toolu_04DeOtra' } }),
-    comentarioCelular({ id: 92, autor: 'NCsolucionesdigitales', datos: { sesion: SESION, pregunta: 'toolu_03YaRespondida' } }),
+    comentarioCelular({ id: 90, creado: enIso(ARRANQUE), datos: { sesion: SESION, pregunta: 'toolu_03YaRespondida' } }),
+    comentarioCelular({ id: 91, creado: enIso(ARRANQUE), datos: { pregunta: 'toolu_04DeOtra' } }),
+    comentarioCelular({ id: 92, creado: enIso(ARRANQUE), autor: 'NCsolucionesdigitales', datos: { sesion: SESION, pregunta: 'toolu_03YaRespondida' } }),
   ]
-  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: lista }), borrarFalla: true })
+  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: lista }) })
   const q = preguntarEnSesion($)
   await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 3)
   expect(s.consultasBuzon.length).toBe(3)
-  // Aunque el borrado falle, se pide una sola vez
+  // Borrado con éxito: se pide una sola vez
   expect(s.borrados).toEqual(['repos/nicoequintana/avis-privado/issues/comments/90'])
   expect(q.contestada()).toBe(false)
+})
+
+test('celular: un borrado que falla se reintenta en las consultas siguientes, hasta 3 veces', async ($, on) => {
+  dialogoAbierto(on)
+  const lista = [comentarioCelular({ id: 90, creado: enIso(ARRANQUE), datos: { sesion: SESION, pregunta: 'toolu_03YaRespondida' } })]
+  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: lista }), borrarFalla: true })
+  preguntarEnSesion($)
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 8)
+  expect(s.consultasBuzon.length).toBe(8)
+  expect(s.borrados).toEqual(Array(3).fill('repos/nicoequintana/avis-privado/issues/comments/90'))
+})
+
+// Lo que la ventana `since` no ve (sesiones cerradas, respuestas que llegaron tarde, borrados que
+// fallaron) se limpia con una consulta sin `since`, una vez por sesión
+test('celular: una vez por sesión limpia el buzón entero: borra lo propio de más de 24 h, de cualquier sesión', async ($, on) => {
+  dialogoAbierto(on)
+  const viejo = enIso(ARRANQUE - 48 * 3600000)
+  const lista = [
+    comentarioCelular({ id: 95, creado: viejo, datos: { sesion: 'otra-sesion', pregunta: 'toolu_04DeOtra' } }),
+    comentarioCelular({ id: 96, creado: enIso(ARRANQUE), datos: { sesion: 'otra-sesion', pregunta: 'toolu_04DeOtra' } }),
+    comentarioCelular({ id: 97, creado: viejo, autor: 'NCsolucionesdigitales' }),
+  ]
+  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: lista }) })
+  preguntarEnSesion($, 'toolu_q1')
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 3)
+  expect(s.limpiezasBuzon).toEqual(['repos/nicoequintana/avis-privado/issues/1/comments?per_page=100'])
+  expect(s.borrados).toEqual(['repos/nicoequintana/avis-privado/issues/comments/95'])
+  // Otra pregunta en la misma sesión no repite la limpieza
+  preguntarEnSesion($, 'toolu_q2')
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 2)
+  expect(s.limpiezasBuzon.length).toBe(1)
+})
+
+test('celular: un corte pasajero no deja de consultar el buzón: la respuesta llega igual', async ($, on) => {
+  dialogoAbierto(on)
+  let fallas = 2
+  const lista = [comentarioCelular({ id: 98, datos: { sesion: SESION, tocadoEn: enIso(ARRANQUE + 1000) } })]
+  const s = await abrirSesion($, on, { buzon: () => (fallas-- > 0 ? { error: 'gh: Server Error (HTTP 502)' } : { comentarios: lista }) })
+  const q = preguntarEnSesion($)
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 4 + MS_ENTRE_LECTURAS)
+  expect(q.contestada()).toBe(true)
+})
+
+test(`celular: tras ${FALLAS_SEGUIDAS_BUZON} fallas seguidas deja de consultar y la sesión ya no ofrece responder desde el celular`, async ($, on) => {
+  dialogoAbierto(on)
+  const s = await abrirSesion($, on, { buzon: () => ({ error: 'gh: Server Error (HTTP 502)' }) })
+  preguntarEnSesion($, 'toolu_q1')
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * (FALLAS_SEGUIDAS_BUZON + 3))
+  expect(s.consultasBuzon.length).toBe(FALLAS_SEGUIDAS_BUZON)
+  await s.reloj.advance(15000)
+  expect(s.presencia()?.respondeCelular).toBe(false)
+  // Una pregunta nueva vuelve a probar y vuelve a ofrecerlo
+  preguntarEnSesion($, 'toolu_q2')
+  await s.reloj.advance(1000)
+  expect(s.presencia()?.respondeCelular).toBe(true)
+})
+
+test('celular: sin carpeta local no consulta el buzón', async ($, on) => {
+  dialogoAbierto(on)
+  const s = await abrirSesion($, on, { buzon: () => ({ comentarios: [] }), sinCasa: true })
+  preguntarEnSesion($)
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 3)
+  expect(s.consultasBuzon.length + s.limpiezasBuzon.length).toBe(0)
 })
 
 test('celular: sin acceso al buzón (404) deja de consultar hasta la próxima pregunta', async ($, on) => {
