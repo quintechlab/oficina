@@ -34,6 +34,7 @@ import {
   errorPermanenteBuzon,
   FALLAS_SEGUIDAS_BUZON,
   INTENTOS_BORRADO_BUZON,
+  INTENTOS_LIMPIEZA_BUZON,
   MS_ENTRE_CONSULTAS_BUZON,
   nombreSubagente,
   subagentesEnCurso,
@@ -178,6 +179,8 @@ let buzonSinAcceso = false
 let fallasBuzon = 0
 /** La limpieza del buzón entero (sin `since`) ya se hizo en esta sesión. */
 let buzonLimpio = false
+/** Intentos de esa limpieza en esta sesión: si la lista no llega, se prueba hasta 3 veces. */
+let intentosLimpieza = 0
 /** Ids de comentarios del buzón ya mirados: ninguno se aplica dos veces. */
 const comentariosVistos = new Set<number>()
 /** Por pregunta, los comentarios del buzón que se escribieron en su archivo: se borran cuando termina. */
@@ -532,7 +535,10 @@ async function revisarBuzon($: EngineInterface): Promise<boolean> {
   const quien = await obtenerYo($)
   const ruta = consultaBuzon(quien.login, [...preguntas.values()])
   if (!ruta) return false
-  if (!buzonLimpio) await limpiarBuzon($, quien.login)
+  if (!buzonLimpio && intentosLimpieza < INTENTOS_LIMPIEZA_BUZON) {
+    intentosLimpieza++
+    await limpiarBuzon($, quien.login)
+  }
   const lista = await ghJson<unknown>($, ['api', ruta])
   const sesion = await $.session.id()
   // Las pendientes de después de la consulta: una pregunta que terminó mientras gh tardaba ya no se responde
@@ -566,8 +572,9 @@ function borrarDelBuzon($: EngineInterface, pregunta: string): void {
 
 /**
  * Una vez por sesión, mira el buzón entero (sin `since`) y borra lo propio que ya no sirve: lo de más
- * de 24 h de cualquier sesión (sesiones cerradas, respuestas que llegaron tarde, borrados que
- * fallaron) y lo de esta sesión sin pregunta pendiente. Si falla, se reintenta en la próxima consulta.
+ * de 24 h de cualquier sesión (la regla es la antigüedad: así se va lo que la ventana de las preguntas
+ * no ve) y lo de esta sesión sin pregunta pendiente. Si la lista no llega, se reintenta en la próxima
+ * consulta, hasta 3 veces por sesión.
  */
 async function limpiarBuzon($: EngineInterface, login: string): Promise<void> {
   const ruta = consultaLimpiezaBuzon(login)

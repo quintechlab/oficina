@@ -913,6 +913,8 @@ export function consultaLimpiezaBuzon(login: string): string | null {
 export const FALLAS_SEGUIDAS_BUZON = 5
 /** Veces que se intenta borrar un comentario del buzón antes de dejarlo para otra sesión. */
 export const INTENTOS_BORRADO_BUZON = 3
+/** Veces por sesión que se intenta leer el buzón entero para limpiarlo, si la lista no llega. */
+export const INTENTOS_LIMPIEZA_BUZON = 3
 
 /** Si el error de gh dice que no hay acceso al buzón (401, 403, 404): no tiene sentido reintentar. */
 export function errorPermanenteBuzon(mensaje: string): boolean {

@@ -1158,7 +1158,7 @@ async function abrirSesion(
     /** El id de Remote Control de la sesión propia en el registro (`bridgeSessionId`). */
     puente?: string
     /** El buzón del celular (`nicoequintana/avis-privado`, Issue #1): lo que contesta cada consulta. */
-    buzon?: () => { comentarios: unknown[] } | { error: string }
+    buzon?: (ruta: string) => { comentarios: unknown[] } | { error: string }
     /** Borrar un comentario del buzón falla. */
     borrarFalla?: boolean
     /** Sin USERPROFILE ni HOME: la sesión no tiene carpeta local. */
@@ -1217,7 +1217,7 @@ async function abrirSesion(
         return { value: opciones.borrarFalla ? { exitCode: 1, stdout: '', stderr: 'HTTP 502' } : { exitCode: 0, stdout: '', stderr: '' } } as never
       }
       ;(rutaBuzon.includes('since=') ? consultasBuzon : limpiezasBuzon).push(rutaBuzon)
-      const r = opciones.buzon()
+      const r = opciones.buzon(rutaBuzon)
       return { value: 'error' in r ? { exitCode: 1, stdout: '', stderr: r.error } : { exitCode: 0, stdout: JSON.stringify(r.comentarios), stderr: '' } } as never
     }
     // Sin buzón en la prueba, la cuenta no tiene avis-privado: la sesión deja de consultarlo enseguida.
@@ -2123,6 +2123,15 @@ test('celular: una vez por sesión limpia el buzón entero: borra lo propio de m
   preguntarEnSesion($, 'toolu_q2')
   await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 2)
   expect(s.limpiezasBuzon.length).toBe(1)
+})
+
+test('celular: si la limpieza del buzón falla, se intenta hasta 3 veces por sesión y la consulta sigue', async ($, on) => {
+  dialogoAbierto(on)
+  const s = await abrirSesion($, on, { buzon: ruta => (ruta.includes('since=') ? { comentarios: [] } : { error: 'gh: Server Error (HTTP 502)' }) })
+  preguntarEnSesion($)
+  await s.reloj.advance(MS_ENTRE_CONSULTAS_BUZON * 6)
+  expect(s.consultasBuzon.length).toBe(6)
+  expect(s.limpiezasBuzon.length).toBe(3)
 })
 
 test('celular: un corte pasajero no deja de consultar el buzón: la respuesta llega igual', async ($, on) => {
