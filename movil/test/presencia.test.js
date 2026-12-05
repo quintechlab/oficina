@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   comentariosDeApi, leerPresencia, ordenarSesiones, filasSesiones, consultas, lineaConsultas, textoContador,
-  boton, enlaceResponder, persona, datosSesion, equipoSesion, procesosSesion, textoPreguntas, anuncio, nuevasConsultas,
+  boton, enlaceResponder, persona, saludo, datosSesion, equipoSesion, procesosSesion, textoPreguntas, anuncio, nuevasConsultas,
 } from '../presencia.js'
 
 const AHORA = Date.parse('2026-12-02T19:10:00Z') // 16:10 en Argentina
@@ -230,4 +230,20 @@ test('leerPresencia toma la configuración de la PC: tu mascota y la de cada com
   // Una especie que esta versión no conoce cae en el Avi
   const rara = leerPresencia([comentario('ana-demo', 'Ana', [ses('a1')], { config: { mascota: 'dragon' } })], 'ana-demo', AHORA)
   assert.deepEqual(rara.mias.map(s => s.mascota), ['avi'])
+})
+
+test('los nombres de la PC: «Hola, Nico» en Sesiones y tu Avi pregunta con su nombre en Consultas (S9)', () => {
+  assert.equal(saludo({ nombreUsuario: 'Nico' }), 'Hola, Nico')
+  assert.equal(saludo({ mascota: 'nimbo' }), '')
+  assert.equal(saludo(null), '')
+  const comentarios = [
+    comentario('ana-demo', 'Ana', [ses('a1', { preguntas: [pregunta('q1', hace(2), ['¿Va?']), pregunta('q2', hace(1), ['¿Y esto?'], 'g1')] })], { config: { mascota: 'nimbo', nombreMascota: 'Pancho' } }),
+  ]
+  const lista = consultas(leerPresencia(comentarios, 'ana-demo', AHORA).mias, AHORA)
+  assert.match(lista.find(c => c.clave === 'q1#0').estado, /^Pancho te pregunta · /)
+  // La pregunta de un subagente sigue con el nombre del subagente
+  assert.doesNotMatch(lista.find(c => c.clave === 'q2#0').estado, /Pancho/)
+  // Sin nombre elegido, como siempre
+  const sinNombre = consultas(leerPresencia([comentario('ana-demo', 'Ana', [ses('a1', { preguntas: [pregunta('q1', hace(2), ['¿Va?'])] })])], 'ana-demo', AHORA).mias, AHORA)
+  assert.match(sinNombre[0].estado, /^Claude te pregunta · /)
 })

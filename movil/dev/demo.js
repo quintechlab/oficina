@@ -22,7 +22,8 @@
 //                       (con &sintomar=8000, «Tu PC todavía no la tomó» a los 8 s en vez de 90). Si no, la
 //                       pregunta sale de la presencia unos 4 s después de enviarla. Nunca sale a la red.
 //   &mascota=nimbo      tu PC publicó esa mascota (S9, `config` del comentario); &mascotaCompanero=ascua, la
-//                       del compañero. Sin ellas, sin configuración: el Avi de siempre
+//                       del compañero; &nombre=Pancho&usuario=Nico, los nombres de tu PC. Sin ellas, sin
+//                       configuración: el Avi de siempre
 //   &cada=4000          lee cada 4 s en vez de 30 (para no esperar en Playwright)
 // Desde la consola: window.__avis.leer() fuerza una lectura.
 
@@ -84,9 +85,9 @@ function delCompanero(variante) {
 
 /** El cuerpo de la API de comentarios para la lectura número `lectura`. */
 function comentarios(variante, lectura, tomada, mascotas = {}) {
-  const uno = (u, sesiones, mascota) => ({
+  const uno = (u, sesiones, config) => ({
     user: { login: u.login },
-    body: cuerpo({ v: 2, usuario: u.login, nombre: u.nombre, ausente: false, actualizado: hace(0), ...(mascota ? { config: { mascota } } : {}), sesiones: sesiones.map(s => ({ ...s, usuario: u.login, nombre: u.nombre })) }),
+    body: cuerpo({ v: 2, usuario: u.login, nombre: u.nombre, ausente: false, actualizado: hace(0), ...(config ? { config } : {}), sesiones: sesiones.map(s => ({ ...s, usuario: u.login, nombre: u.nombre })) }),
   })
   const lista = [uno(YO, mias(variante, lectura, tomada), mascotas.mia)]
   if (variante !== 'solo') lista.push(uno(COMPANERO, delCompanero(variante), mascotas.companero))
@@ -114,7 +115,12 @@ function probar(token) {
 export function crearDemo(params) {
   const variante = params.get('demo') || 'normal'
   const responde = params.get('responde')
-  const mascotas = { mia: params.get('mascota'), companero: params.get('mascotaCompanero') }
+  // La configuración que publicó cada PC (S9): solo las claves que vienen en la URL
+  const config = (mascota, nombreMascota, nombreUsuario) => {
+    const c = Object.fromEntries(Object.entries({ mascota, nombreMascota, nombreUsuario }).filter(([, v]) => v))
+    return Object.keys(c).length ? c : null
+  }
+  const mascotas = { mia: config(params.get('mascota'), params.get('nombre'), params.get('usuario')), companero: config(params.get('mascotaCompanero')) }
   let lectura = 0
   // Las respuestas enviadas: id de la pregunta → cuándo la «toma la PC» (sale de la presencia)
   const tomadas = new Map()

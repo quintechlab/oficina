@@ -159,8 +159,14 @@ function jsonConMarca(cuerpo: string | null | undefined, marca: string): Record<
 
 /** Un id de especie (`avi`, `nimbo`…): el mod no conoce la lista, la valida quien la dibuja. */
 const FORMA_ESPECIE = /^[a-z]{1,20}$/
-/** Los caracteres de control (los de `char::is_control` de Rust, como `nombre_valido` del widget). */
-const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/
+/**
+ * Lo que un nombre no puede traer: los caracteres de control (los de `char::is_control` de Rust, como
+ * `nombre_valido` del widget) y, porque el celular los muestra, los que no se ven o cambian la
+ * dirección del texto (ancho cero, marcas e incrustaciones bidi, BOM). Igual en `widget/src/equipo.js`.
+ */
+const CONTROLES = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁩﻿]/
+/** `config.json` lo escribe el widget con unos 100 bytes: más de esto no se lee. */
+const MAX_CONFIG_BYTES = 4096
 
 /** Un nombre de la configuración: hasta 40 caracteres sin los espacios de los bordes, sin controles; vacío no cuenta. */
 function nombreConfig(v: unknown): string | null {
@@ -185,9 +191,9 @@ export function configAvis(v: unknown): ConfigAvis | null {
   return Object.keys(c).length ? c : null
 }
 
-/** `config.json` del widget (v0.17); null si no hay, está roto o no trae nada que sirva. */
+/** `config.json` del widget (v0.17); null si no hay, es demasiado grande, está roto o no trae nada que sirva. */
 export function configDesdeArchivo(texto: string | null): ConfigAvis | null {
-  if (!texto) return null
+  if (!texto || texto.length > MAX_CONFIG_BYTES) return null
   try {
     return configAvis(JSON.parse(texto))
   } catch {

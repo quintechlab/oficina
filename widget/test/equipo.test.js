@@ -1,7 +1,7 @@
 // Tests de la lectura de los comentarios del Issue "Presencia" (igual que extraerComentario del mod).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extraerComentario, companeros } from '../src/equipo.js'
+import { extraerComentario, companeros, configAvis } from '../src/equipo.js'
 
 const AHORA = Date.parse('2026-11-19T23:50:00Z')
 const hace = ms => new Date(AHORA - ms).toISOString()
@@ -174,4 +174,19 @@ test('conserva la configuración del widget (mod v0.17), limpia, y cada compañe
   assert.deepEqual(lista[0].config, { mascota: 'ascua' })
   // Sin configuración, el compañero tampoco la trae
   assert.equal(companeros([{ usuario: 'NCsolucionesdigitales', cuerpo: envolver(base) }], null, AHORA)[0].config, undefined)
+})
+
+test('la limpieza de la configuración es la misma en el mod y en equipo.js (cruce con hooks/logica.ts)', async () => {
+  const { configAvis: delMod } = await import('../../hooks/logica.ts')
+  const casos = [
+    { mascota: 'nimbo', nombreMascota: ' Pancho ', nombreUsuario: 'Nico' },
+    { mascota: 'Nimbo', nombreMascota: 'a\nb', nombreUsuario: 'x'.repeat(41) },
+    { mascota: 'avi', nombreMascota: 'x'.repeat(40), nombreUsuario: '  ' },
+    { nombreMascota: 'Pan\u202Echo', nombreUsuario: 'Ni\u200Bco' },
+    { mascota: 7, nombreUsuario: 'Ana' },
+    null, [1], 'nimbo',
+  ]
+  for (const c of casos) assert.deepEqual(configAvis(c), delMod(c), JSON.stringify(c))
+  // Los que cambian la dirección del texto o no se ven no viajan
+  assert.equal(configAvis({ nombreMascota: 'Pan\u202Echo', nombreUsuario: 'Ni\u200Bco' }), null)
 })

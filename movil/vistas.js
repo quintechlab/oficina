@@ -14,11 +14,14 @@ const aviSolo = (pj, animo, tamano, nombre) => avi(pj, animo, tamano, { alt: nom
 const claudeSolo = (animo, tamano, mascota) => aviSolo(claudeDe(mascota), animo, tamano, `${nombreClaude(mascota)}, ${ANIMO[animo] ?? animo}`)
 const linea = (texto, color) => `<span class="linea" style="--c:${color}"><i class="pt" aria-hidden="true"></i><span class="linea-t">${escapar(texto)}</span></span>`
 
-/** La cabecera de una pestaña (5): título grande, el botón Ajustes en Sesiones y la línea de estado. */
-export function cabecera(titulo, { ajustes = false } = {}) {
+/**
+ * La cabecera de una pestaña (5): título grande, el botón Ajustes en Sesiones y la línea de estado.
+ * `saludo`: la línea empieza con el saludo (S9, «Hola, Nico · »), que app.js pone con `textContent`.
+ */
+export function cabecera(titulo, { ajustes = false, saludo = false } = {}) {
   const boton = ajustes ? `<a class="btn-ajustes" href="#/ajustes" aria-label="Ajustes">${avi(PERSONAJE_BASE, 'esperando', 40)}</a>` : ''
   return `<div class="tit rv"><h1>${escapar(titulo)}</h1>${boton}</div>`
-    + `<p class="tit-sub mono rv" hidden><i class="pt" aria-hidden="true"></i><span class="estado-t"></span></p>`
+    + `<p class="tit-sub mono rv" hidden><i class="pt" aria-hidden="true"></i>${saludo ? '<span class="hola"></span>' : ''}<span class="estado-t"></span></p>`
 }
 
 /** Una fila de sesión (6.1): enlace al detalle en su pestaña. */

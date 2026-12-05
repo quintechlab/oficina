@@ -33,11 +33,13 @@ export function comentariosDeApi(datos) {
 
 /**
  * Cada sesión lleva la mascota que su dueño eligió en el widget de la PC (S9; `config` del comentario,
- * mod v0.17): sin configuración o con una especie que esta versión no conoce, el Avi.
+ * mod v0.17): sin configuración o con una especie que esta versión no conoce, el Avi. También el
+ * nombre que le puso (o null), con el que pregunta en Consultas.
  */
 function conMascota(c) {
   const mascota = especieValida(c.config?.mascota)
-  const sesiones = c.sesiones.map(s => ({ ...s, mascota }))
+  const nombreMascota = c.config?.nombreMascota ?? null
+  const sesiones = c.sesiones.map(s => ({ ...s, mascota, nombreMascota }))
   const principal = c.principal ? sesiones.find(s => s.sesion === c.principal.sesion) ?? null : null
   return { ...c, sesiones, principal }
 }
@@ -56,6 +58,16 @@ export function leerPresencia(comentarios, yo, ahoraMs) {
     mias: mio ? mio.sesiones : [],
     companeros: todos.filter(c => c !== mio && c.usuario.toLowerCase() !== propio),
   }
+}
+
+/** El saludo de Tus sesiones (S9): «Hola, Nico» con el nombre que pusiste en la PC; sin nombre, nada. */
+export function saludo(config) {
+  return config?.nombreUsuario ? `Hola, ${config.nombreUsuario}` : ''
+}
+
+/** Cómo se presenta quien pregunta: el hilo principal, con el nombre de tu Avi si le pusiste uno (S9). */
+function quienEnConsulta(q, s) {
+  return !q.agente && s.nombreMascota ? s.nombreMascota : q.quien
 }
 
 /** El grupo de una fila (5.1): 0 pregunta, 1 trabaja, 2 espera tu mensaje, 3 dormida o inactiva. */
@@ -129,7 +141,7 @@ export function consultas(mias, ahoraMs) {
     return {
       ...q, orden, proyecto, personaje: { pj: pj.pj, color: pj.color, especie: pj.especie, variante: pj.variante ?? null },
       cabecera: resto ? `${proyecto} · ${resto}` : proyecto,
-      estado: total > 1 ? `pregunta ${q.indice + 1} de ${total} · ${hace}` : `${q.quien} te pregunta · ${hace}`,
+      estado: total > 1 ? `pregunta ${q.indice + 1} de ${total} · ${hace}` : `${quienEnConsulta(q, s)} te pregunta · ${hace}`,
       enlace: enlaceResponder(s.remoto),
       remoto: enlaceResponder(s.remoto) !== CLAUDE_CODE,
       // La sesión toma respuestas del celular (mod v0.16, S8): la tarjeta lleva controles y «Enviar»

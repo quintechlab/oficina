@@ -29,7 +29,8 @@ function esPregunta(q) {
 
 /** Igual que configAvis del mod (v0.17): un id de especie; la valida quien la dibuja (`especieValida`). */
 const FORMA_ESPECIE = /^[a-z]{1,20}$/
-const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/
+/** Control, ancho cero, bidi y BOM: lo mismo que bloquea el mod (`CONTROLES` de hooks/logica.ts). */
+const CONTROLES = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁩﻿]/
 
 /** Un nombre de la configuración: hasta 40 caracteres sin los espacios de los bordes, sin controles; vacío no cuenta. */
 function nombreConfig(v) {
@@ -40,9 +41,9 @@ function nombreConfig(v) {
 
 /**
  * La configuración que la persona eligió en su widget (mascota y nombres), como `configAvis` del
- * mod: solo lo que sirve; null si no queda nada.
+ * mod: solo lo que sirve; null si no queda nada. Un test la cruza con la del mod.
  */
-function configAvis(v) {
+export function configAvis(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
   const c = {}
   if (esTexto(v.mascota) && FORMA_ESPECIE.test(v.mascota)) c.mascota = v.mascota

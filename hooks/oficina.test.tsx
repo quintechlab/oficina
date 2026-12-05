@@ -13,6 +13,7 @@ import {
   archivosEnComun,
   choques,
   configAvis,
+  configDesdeArchivo,
   ciDesdeRollup,
   diferencias,
   elegirPrincipal,
@@ -210,6 +211,11 @@ test('la configuración se limpia: especie con forma de id, nombres de hasta 40 
   expect(configAvis(null)).toBe(null)
   expect(configAvis([1])).toBe(null)
   expect(configAvis('nimbo')).toBe(null)
+  // Los que cambian la dirección del texto o no se ven tampoco: los nombres se muestran en el celular
+  expect(configAvis({ nombreMascota: 'Pan‮cho', nombreUsuario: 'Ni​co' })).toBe(null)
+  // Un config.json de más de 4 KB no se lee: el widget escribe unos 100 bytes
+  expect(configDesdeArchivo(JSON.stringify({ mascota: 'nimbo', relleno: 'x'.repeat(5000) }))).toBe(null)
+  expect(configDesdeArchivo(JSON.stringify({ mascota: 'nimbo' }))).toEqual({ mascota: 'nimbo' })
   // Lo que llega de GitHub pasa por la misma limpieza
   const cuerpo = (d: Record<string, unknown>) => '<!-- oficina:presencia -->\n```json\n' + JSON.stringify(d) + '\n```'
   const base = { v: 2, usuario: 'nicoequintana', nombre: 'Quintana', ausente: false, actualizado: AHORA, sesiones: [] }

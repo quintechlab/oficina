@@ -18,16 +18,24 @@ pub fn ruta_config() -> Option<PathBuf> {
 /// Los ajustes de `preferencias.json` que se copian: si uno de estos cambia, hay que exportar.
 pub const AJUSTES_EXPORTADOS: [&str; 3] = ["mascota", "nombreMascota", "nombreUsuario"];
 
-/// Lo que va al archivo: `{ v: 1, mascota, nombreMascota, nombreUsuario }`. La mascota siempre es
-/// una de las ocho (sin elección, el Avi); un nombre vacío es "el de siempre".
+/// Lo que va al archivo: `{ v: 1, mascota, nombreMascota, nombreUsuario }`. `mascota` va solo si el
+/// usuario eligió una de las ocho: sin elección no se escribe, así un widget sin configurar en otra PC
+/// no pisa la que se eligió en la principal (la presencia guarda una sola por persona). Un nombre vacío
+/// es "el de siempre".
 pub fn contenido(preferencias: &Path) -> Value {
     let nombres = preferencias::leer_nombres(preferencias);
-    json!({
-        "v": 1,
-        "mascota": preferencias::leer_mascota(preferencias),
-        "nombreMascota": nombres.mascota,
-        "nombreUsuario": nombres.usuario,
-    })
+    let mut v = json!({ "v": 1, "nombreMascota": nombres.mascota, "nombreUsuario": nombres.usuario });
+    if let Some(m) = mascota_elegida(preferencias) {
+        v["mascota"] = Value::String(m);
+    }
+    v
+}
+
+/// La mascota de `preferencias.json` solo si es una de las ocho (texto exacto); si no hay, `None`.
+fn mascota_elegida(preferencias: &Path) -> Option<String> {
+    let texto = std::fs::read_to_string(preferencias).ok()?;
+    let m = serde_json::from_str::<Value>(&texto).ok()?.get("mascota")?.as_str()?.to_string();
+    preferencias::ESPECIES.contains(&m.as_str()).then_some(m)
 }
 
 /// Escribe la copia si cambió (atómico). Devuelve si escribió.
@@ -50,14 +58,17 @@ mod tests {
     use super::*;
     use std::fs;
 
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static CONTADOR: AtomicUsize = AtomicUsize::new(0);
+
+    /// Una carpeta propia por test: el contador evita que dos tests en paralelo compartan una.
     fn carpeta() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("avis-config-{}-{}", std::process::id(), rand_sufijo()));
+        let n = CONTADOR.fetch_add(1, Ordering::SeqCst);
+        let d = std::env::temp_dir().join(format!("avis-config-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
-    }
-
-    fn rand_sufijo() -> u128 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
     }
 
     #[test]
@@ -70,11 +81,16 @@ mod tests {
     }
 
     #[test]
-    fn sin_preferencias_o_con_basura_da_el_avi_y_nombres_vacios() {
+    fn sin_eleccion_o_con_basura_no_lleva_mascota_y_los_nombres_quedan_vacios() {
+        // Sin mascota elegida no se escribe una: una PC con el widget sin configurar no pisa la elección
+        // que publicó otra PC de la misma persona (la presencia guarda una sola)
         let d = carpeta();
         let prefs = d.join("preferencias.json");
-        assert_eq!(contenido(&prefs), json!({ "v": 1, "mascota": "avi", "nombreMascota": "", "nombreUsuario": "" }));
+        assert_eq!(contenido(&prefs), json!({ "v": 1, "nombreMascota": "", "nombreUsuario": "" }));
         fs::write(&prefs, r#"{"mascota":"dragon","nombreMascota":"a\nb","nombreUsuario":7}"#).unwrap();
+        assert_eq!(contenido(&prefs), json!({ "v": 1, "nombreMascota": "", "nombreUsuario": "" }));
+        // Elegir el Avi a propósito sí cuenta como elección
+        fs::write(&prefs, r#"{"mascota":"avi"}"#).unwrap();
         assert_eq!(contenido(&prefs), json!({ "v": 1, "mascota": "avi", "nombreMascota": "", "nombreUsuario": "" }));
         fs::remove_dir_all(d).unwrap();
     }

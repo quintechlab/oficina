@@ -122,6 +122,10 @@ h1[tabindex="-1"]:focus { outline: none }
 .linea { display: flex; align-items: center; gap: 7px; min-width: 0; margin-top: 4px; font: var(--tm-linea); color: var(--c, var(--crema)) }
 .linea .pt { background: currentColor }
 .linea-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+/* El saludo de Tus sesiones (S9): un nombre largo se corta con «…»; el estado de la lectura queda entero */
+.tit-sub .hola { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.hola:not(:empty) + .estado-t { flex: none; white-space: nowrap }
+.tit-sub .hola:empty { display: none }
 
 /* ------------------------------------------------------------------ fila de sesión (6.1) */
 /* Columna única con minmax(0, 1fr): una palabra larga sin espacios (una ruta, una URL) se corta en vez de ensanchar la tarjeta */

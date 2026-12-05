@@ -81,7 +81,7 @@ async function iniciar() {
 /** Cada pestaña de presencia: cabecera fija, aviso de error y cuerpo. Horas se arma aparte. */
 function armarSeccion(p) {
   if (p === 'horas') return
-  el.sec[p].innerHTML = `<div class="cab">${V.cabecera(TITULOS[p], { ajustes: p === 'sesiones' })}</div><div class="aviso"></div><div class="contenido"></div>`
+  el.sec[p].innerHTML = `<div class="cab">${V.cabecera(TITULOS[p], { ajustes: p === 'sesiones', saludo: p === 'sesiones' })}</div><div class="aviso"></div><div class="contenido"></div>`
 }
 
 function ultimaPestana() {
@@ -298,8 +298,13 @@ const indiceDe = clave => [...String(clave)].reduce((h, c) => (h * 31 + c.charCo
 function pintarSesiones(pres, ahora) {
   const sec = el.sec.sesiones
   if (estadoComun(sec)) return
+  // «Hola, Nico · al día · hace 4 s» con el nombre que pusiste en la PC (S9); sin nombre, la línea de siempre
+  const hola = P.saludo(pres.config)
+  $('.hola', sec).textContent = hola ? `${hola} ·` : ''
   const filas = P.filasSesiones(pres.mias, ahora)
-  if (!filas.length) { ponerEstado(sec, 'vacio', V.ESTADOS.vacioSesiones(pres.config?.mascota)); return }
+  // La clave lleva la mascota: si la cambiás en la PC, el estado vacío se vuelve a dibujar
+  const mascota = pres.config?.mascota
+  if (!filas.length) { ponerEstado(sec, `vacio:${mascota ?? ''}`, V.ESTADOS.vacioSesiones(mascota)); return }
   const { caja, nueva } = cajaLista(sec, 'lista', '', 'ul')
   reconciliar(caja, filas.map(f => ({ clave: f.clave, html: V.filaSesion(f, { pestana: 'sesiones', indice: indiceDe(f.clave) }) })), 'li', nueva)
 }
@@ -322,7 +327,11 @@ function pintarConsultas(lista) {
     $('.pt', linea).style.setProperty('--c', 'var(--ambar)')
   }
   olvidarRespuestasIdas(lista)
-  if (!lista.length) { ponerEstado(sec, 'vacio', V.ESTADOS.vacioConsultas(miMascota())); return }
+  if (!lista.length) {
+    const mascota = miMascota()
+    ponerEstado(sec, `vacio:${mascota ?? ''}`, V.ESTADOS.vacioConsultas(mascota))
+    return
+  }
   const conToken = !!st.tokens.leer('horas')
   const ahora = Date.now()
   const { caja, nueva } = cajaLista(sec, 'cons-lista', '<p class="nota-final rv"></p>')
