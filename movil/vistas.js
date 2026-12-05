@@ -1,7 +1,7 @@
 // El HTML de cada pantalla del celular (docs/diseno/avis-celular-ux.md 5 a 8), como texto. Puro: todo
 // texto que viene de una sesión pasa por `escapar`. Los Avis salen de avis.js, sin redibujar.
 
-import { avi, claudeDe, nombreClaude, PERSONAJE_BASE } from '../widget/src/avis.js'
+import { avi, claudeDe, nombreClaude, mascotaPrimerosPasos, PERSONAJE_BASE } from '../widget/src/avis.js'
 import { escapar, etiquetaOpcion, animoSesion } from '../widget/src/logica.js'
 import { ANIMO } from '../widget/src/tablero.js'
 import { proyectoDe, datosSesion, equipoSesion, procesosSesion, textoPreguntas, persona, filasSesiones } from './presencia.js'
@@ -14,12 +14,16 @@ const aviSolo = (pj, animo, tamano, nombre) => avi(pj, animo, tamano, { alt: nom
 const claudeSolo = (animo, tamano, mascota) => aviSolo(claudeDe(mascota), animo, tamano, `${nombreClaude(mascota)}, ${ANIMO[animo] ?? animo}`)
 const linea = (texto, color) => `<span class="linea" style="--c:${color}"><i class="pt" aria-hidden="true"></i><span class="linea-t">${escapar(texto)}</span></span>`
 
+/** La cara del botón Ajustes: la mascota que elegiste en la PC (S9); sin elección, el Avi base. */
+export const caraAjustes = mascota => avi(mascotaPrimerosPasos(mascota), 'esperando', 40)
+
 /**
  * La cabecera de una pestaña (5): título grande, el botón Ajustes en Sesiones y la línea de estado.
  * `saludo`: la línea empieza con el saludo (S9, «Hola, Nico · »), que app.js pone con `textContent`.
+ * El botón nace con el Avi base; app.js le pone tu mascota cuando llega la presencia (`caraAjustes`).
  */
 export function cabecera(titulo, { ajustes = false, saludo = false } = {}) {
-  const boton = ajustes ? `<a class="btn-ajustes" href="#/ajustes" aria-label="Ajustes">${avi(PERSONAJE_BASE, 'esperando', 40)}</a>` : ''
+  const boton = ajustes ? `<a class="btn-ajustes" href="#/ajustes" aria-label="Ajustes">${caraAjustes()}</a>` : ''
   return `<div class="tit rv"><h1>${escapar(titulo)}</h1>${boton}</div>`
     + `<p class="tit-sub mono rv" hidden><i class="pt" aria-hidden="true"></i>${saludo ? '<span class="hola"></span>' : ''}<span class="estado-t"></span></p>`
 }

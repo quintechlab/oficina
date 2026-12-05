@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { filasSesiones, consultas } from '../presencia.js'
-import { filaSesion, tarjetaConsulta, detalleSesion } from '../vistas.js'
+import { filaSesion, tarjetaConsulta, detalleSesion, caraAjustes } from '../vistas.js'
 
 const AHORA = Date.parse('2026-12-02T19:10:00Z')
 const hace = min => new Date(AHORA - min * 60000).toISOString()
@@ -182,4 +182,11 @@ test('filaSesion y detalleSesion dibujan la mascota del dueño de la sesión (S9
   assert.doesNotMatch(filaSesion(sinMascota, { pestana: 'sesiones' }), /class="m-/)
   const det = detalleSesion(ses('a', { mascota: 'ascua' }), { propia: true, pestana: 'sesiones', ahoraMs: AHORA })
   assert.match(det, /class="m-ascua /)
+})
+
+test('el botón de ajustes muestra la mascota que elegiste en la PC; sin elección, el Avi base (S9)', () => {
+  assert.match(caraAjustes('nodo'), /class="m-nodo /)
+  assert.doesNotMatch(caraAjustes(undefined), /class="m-/)
+  assert.match(caraAjustes(undefined), /class="copete"/)
+  assert.doesNotMatch(caraAjustes('inventada'), /class="m-/)
 })

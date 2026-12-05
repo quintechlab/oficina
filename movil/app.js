@@ -297,6 +297,13 @@ const indiceDe = clave => [...String(clave)].reduce((h, c) => (h * 31 + c.charCo
 
 function pintarSesiones(pres, ahora) {
   const sec = el.sec.sesiones
+  // El botón Ajustes lleva tu mascota (S9); se redibuja solo si la cambiás en la PC
+  const mascotaAjustes = pres.config?.mascota ?? ''
+  const botonAjustes = $('.btn-ajustes', sec)
+  if (botonAjustes && botonAjustes.dataset.mascota !== mascotaAjustes) {
+    botonAjustes.innerHTML = V.caraAjustes(mascotaAjustes || undefined)
+    botonAjustes.dataset.mascota = mascotaAjustes
+  }
   if (estadoComun(sec)) return
   // «Hola, Nico · al día · hace 4 s» con el nombre que pusiste en la PC (S9); sin nombre, la línea de siempre
   const hola = P.saludo(pres.config)
