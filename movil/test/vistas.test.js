@@ -174,3 +174,12 @@ test('el token opcional es el token personal: horas y respuestas, con sus permis
   assert.match(ajustes, /Avis responde las preguntas de tus sesiones con tu token personal\. Para escribirle a una sesión, frenarla o cerrarla, usá Remote Control en la app de Claude\./)
   assert.match(pantallaHoras(false), /Sumá tu token personal para verlas acá\./)
 })
+
+test('filaSesion y detalleSesion dibujan la mascota del dueño de la sesión (S9)', () => {
+  const [conNimbo] = filasSesiones([ses('a', { mascota: 'nimbo' })], AHORA)
+  assert.match(filaSesion(conNimbo, { pestana: 'sesiones' }), /class="m-nimbo /)
+  const [sinMascota] = filasSesiones([ses('b')], AHORA)
+  assert.doesNotMatch(filaSesion(sinMascota, { pestana: 'sesiones' }), /class="m-/)
+  const det = detalleSesion(ses('a', { mascota: 'ascua' }), { propia: true, pestana: 'sesiones', ahoraMs: AHORA })
+  assert.match(det, /class="m-ascua /)
+})

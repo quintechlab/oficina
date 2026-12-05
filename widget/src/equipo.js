@@ -27,6 +27,32 @@ function esPregunta(q) {
   return !!q && esTexto(q.id) && esTexto(q.desde) && Array.isArray(q.items)
 }
 
+/** Igual que configAvis del mod (v0.17): un id de especie; la valida quien la dibuja (`especieValida`). */
+const FORMA_ESPECIE = /^[a-z]{1,20}$/
+const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/
+
+/** Un nombre de la configuración: hasta 40 caracteres sin los espacios de los bordes, sin controles; vacío no cuenta. */
+function nombreConfig(v) {
+  if (!esTexto(v) || CONTROLES.test(v)) return null
+  const n = v.trim()
+  return n && [...n].length <= 40 ? n : null
+}
+
+/**
+ * La configuración que la persona eligió en su widget (mascota y nombres), como `configAvis` del
+ * mod: solo lo que sirve; null si no queda nada.
+ */
+function configAvis(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const c = {}
+  if (esTexto(v.mascota) && FORMA_ESPECIE.test(v.mascota)) c.mascota = v.mascota
+  const nombreMascota = nombreConfig(v.nombreMascota)
+  if (nombreMascota) c.nombreMascota = nombreMascota
+  const nombreUsuario = nombreConfig(v.nombreUsuario)
+  if (nombreUsuario) c.nombreUsuario = nombreUsuario
+  return Object.keys(c).length ? c : null
+}
+
 function normalizar(d, sesionPorDefecto) {
   if (!esTexto(d.usuario) || !esTexto(d.actualizado)) return null
   return {
@@ -71,12 +97,14 @@ export function extraerComentario(cuerpo) {
   if (d.v === 2 && esTexto(d.usuario) && Array.isArray(d.sesiones)) {
     const sesiones = d.sesiones.map((s, i) => normalizar(s ?? {}, `s${i}`)).filter(s => s !== null)
     const masReciente = sesiones.map(s => s.actualizado).sort().at(-1)
+    const config = configAvis(d.config)
     return {
       v: 2,
       usuario: d.usuario,
       nombre: esTexto(d.nombre) && d.nombre ? d.nombre : d.usuario,
       ausente: d.ausente === true,
       actualizado: esTexto(d.actualizado) ? d.actualizado : (masReciente ?? new Date(0).toISOString()),
+      ...(config ? { config } : {}),
       sesiones,
     }
   }
@@ -97,7 +125,9 @@ function unirComentarios(a, b) {
     const previa = porSesion.get(s.sesion)
     if (!previa || Date.parse(s.actualizado) > Date.parse(previa.actualizado)) porSesion.set(s.sesion, s)
   }
-  return { ...reciente, sesiones: [...porSesion.values()] }
+  // La configuración del más reciente; si no la trae (un mod anterior a la v0.17), la del otro
+  const config = reciente.config ?? (reciente === a ? b : a).config
+  return { ...reciente, ...(config ? { config } : {}), sesiones: [...porSesion.values()] }
 }
 
 const abierta = (s, ahoraMs) => s.estado !== 'fuera' && ahoraMs - Date.parse(s.actualizado) <= MINUTOS_SIN_PUBLICAR * 60000
@@ -128,6 +158,6 @@ export function companeros(comentarios, yo, ahoraMs) {
   const propio = yo ? yo.toLowerCase() : null
   return [...porPersona.entries()]
     .filter(([clave]) => clave !== propio)
-    .map(([, c]) => ({ usuario: c.usuario, nombre: c.nombre, ausente: c.ausente, actualizado: c.actualizado, ...elegirPrincipal(c, ahoraMs) }))
+    .map(([, c]) => ({ usuario: c.usuario, nombre: c.nombre, ausente: c.ausente, actualizado: c.actualizado, ...(c.config ? { config: c.config } : {}), ...elegirPrincipal(c, ahoraMs) }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
 }

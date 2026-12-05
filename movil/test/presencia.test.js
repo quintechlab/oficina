@@ -206,3 +206,28 @@ test('nuevasConsultas y anuncio: lo que llegó desde la lectura anterior, dicho 
   assert.equal(anuncio([]), '')
   assert.deepEqual(nuevasConsultas(new Set(ahora.map(c => c.clave)), ahora), [])
 })
+
+test('leerPresencia toma la configuración de la PC: tu mascota y la de cada compañero van con sus sesiones (S9)', () => {
+  const comentarios = [
+    comentario('ana-demo', 'Ana Pereyra', [ses('a1', { preguntas: [pregunta('q1', hace(2), ['¿Va?'])], agentes: [{ id: 'g1', nombre: 'Lucas', tarea: 'hero', desde: hace(3), estado: 'trabajando', hasta: null }] })], { config: { mascota: 'nimbo', nombreMascota: 'Pancho', nombreUsuario: 'Ana' } }),
+    comentario('bruno-demo', 'Bruno Sosa', [ses('b1')], { config: { mascota: 'ascua' } }),
+    comentario('carla-demo', 'Carla Ruiz', [ses('c1')]),
+  ]
+  const p = leerPresencia(comentarios, 'ana-demo', AHORA)
+  assert.deepEqual(p.config, { mascota: 'nimbo', nombreMascota: 'Pancho', nombreUsuario: 'Ana' })
+  assert.deepEqual(p.mias.map(s => s.mascota), ['nimbo'])
+  assert.deepEqual(filasSesiones(p.mias, AHORA).map(f => f.mascota), ['nimbo'])
+  // La consulta y los subagentes de tu sesión también, como en la PC (quienPregunta y personajeSubagente)
+  assert.equal(consultas(p.mias, AHORA)[0].personaje.especie, 'nimbo')
+  assert.equal(equipoSesion(p.mias[0], AHORA)[0].personaje.especie, 'nimbo')
+  const bruno = p.companeros.find(c => c.usuario === 'bruno-demo')
+  assert.deepEqual(bruno.config, { mascota: 'ascua' })
+  assert.deepEqual(bruno.sesiones.map(s => s.mascota), ['ascua'])
+  // Sin configuración publicada (un mod anterior a la v0.17), el Avi de siempre
+  const carla = p.companeros.find(c => c.usuario === 'carla-demo')
+  assert.deepEqual(carla.sesiones.map(s => s.mascota), ['avi'])
+  assert.equal(leerPresencia([comentario('ana-demo', 'Ana', [ses('a1')])], 'ana-demo', AHORA).config, null)
+  // Una especie que esta versión no conoce cae en el Avi
+  const rara = leerPresencia([comentario('ana-demo', 'Ana', [ses('a1')], { config: { mascota: 'dragon' } })], 'ana-demo', AHORA)
+  assert.deepEqual(rara.mias.map(s => s.mascota), ['avi'])
+})

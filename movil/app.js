@@ -181,7 +181,9 @@ function alCambiarVisibilidad() {
 }
 
 const hayDatos = () => !!st.comentarios && !!st.yo && !st.tokenInvalido
-const presencia = () => (hayDatos() ? P.leerPresencia(st.comentarios, st.yo, Date.now()) : { mias: [], companeros: [] })
+const presencia = () => (hayDatos() ? P.leerPresencia(st.comentarios, st.yo, Date.now()) : { config: null, mias: [], companeros: [] })
+/** La mascota que elegiste en la PC (S9), o undefined si todavía no se sabe: entonces el Avi. */
+const miMascota = () => presencia().config?.mascota
 
 // ------------------------------------------------------------------ dibujo
 
@@ -232,7 +234,8 @@ function estadoComun(sec) {
   $('.tit-sub', sec).hidden = m !== 'datos'
   $('.aviso', sec).innerHTML = m === 'datos' && st.fallo ? V.avisoError(L.avisoLectura(st.fallo)) : ''
   if (m === 'datos') return false
-  ponerEstado(sec, m, m === 'token' ? V.ESTADOS.tokenEquipo() : m === 'sinDatos' ? V.ESTADOS.sinDatos() : V.ESTADOS.cargando())
+  const mascota = miMascota()
+  ponerEstado(sec, m, m === 'token' ? V.ESTADOS.tokenEquipo(mascota) : m === 'sinDatos' ? V.ESTADOS.sinDatos(mascota) : V.ESTADOS.cargando(mascota))
   return true
 }
 
@@ -296,7 +299,7 @@ function pintarSesiones(pres, ahora) {
   const sec = el.sec.sesiones
   if (estadoComun(sec)) return
   const filas = P.filasSesiones(pres.mias, ahora)
-  if (!filas.length) { ponerEstado(sec, 'vacio', V.ESTADOS.vacioSesiones()); return }
+  if (!filas.length) { ponerEstado(sec, 'vacio', V.ESTADOS.vacioSesiones(pres.config?.mascota)); return }
   const { caja, nueva } = cajaLista(sec, 'lista', '', 'ul')
   reconciliar(caja, filas.map(f => ({ clave: f.clave, html: V.filaSesion(f, { pestana: 'sesiones', indice: indiceDe(f.clave) }) })), 'li', nueva)
 }
@@ -319,7 +322,7 @@ function pintarConsultas(lista) {
     $('.pt', linea).style.setProperty('--c', 'var(--ambar)')
   }
   olvidarRespuestasIdas(lista)
-  if (!lista.length) { ponerEstado(sec, 'vacio', V.ESTADOS.vacioConsultas()); return }
+  if (!lista.length) { ponerEstado(sec, 'vacio', V.ESTADOS.vacioConsultas(miMascota())); return }
   const conToken = !!st.tokens.leer('horas')
   const ahora = Date.now()
   const { caja, nueva } = cajaLista(sec, 'cons-lista', '<p class="nota-final rv"></p>')
@@ -367,9 +370,11 @@ function pintarHoras() {
 /** El botón redondo (10.4): la cara, el contador, el nombre y el golpe cuando llega una pregunta (11.5). */
 function pintarBoton(pres, lista, ahora) {
   const b = P.boton({ hayDatos: hayDatos(), mias: pres.mias, ahoraMs: ahora })
-  if (b.animo !== st.botonAnimo) {
-    el.cara.innerHTML = avi(claudeDe('avi'), b.animo, 52)
-    st.botonAnimo = b.animo
+  // La cara se redibuja si cambia la pose o la mascota que elegiste en la PC (S9)
+  const cara = `${pres.config?.mascota ?? ''}:${b.animo}`
+  if (cara !== st.botonAnimo) {
+    el.cara.innerHTML = avi(claudeDe(pres.config?.mascota), b.animo, 52)
+    st.botonAnimo = cara
   }
   el.boton.setAttribute('aria-label', b.nombre)
   if (b.cuenta !== st.botonCuenta) {

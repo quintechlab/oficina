@@ -11,6 +11,7 @@ import { colorEstado, iniciales, ESTADO_CORTO } from '../widget/src/tablero.js'
 import { quienPregunta } from '../widget/src/pregunta.js'
 import { horaArgentina } from '../widget/src/fechas.js'
 import { FUERA_DE_UN_REPO } from '../widget/src/horas.js'
+import { especieValida } from '../widget/src/especies.js'
 
 /** Adonde lleva «Responder en Claude» sin una sesión de Remote Control conocida: la lista de sesiones. */
 export const CLAUDE_CODE = 'https://claude.ai/code'
@@ -31,14 +32,27 @@ export function comentariosDeApi(datos) {
 }
 
 /**
+ * Cada sesión lleva la mascota que su dueño eligió en el widget de la PC (S9; `config` del comentario,
+ * mod v0.17): sin configuración o con una especie que esta versión no conoce, el Avi.
+ */
+function conMascota(c) {
+  const mascota = especieValida(c.config?.mascota)
+  const sesiones = c.sesiones.map(s => ({ ...s, mascota }))
+  const principal = c.principal ? sesiones.find(s => s.sesion === c.principal.sesion) ?? null : null
+  return { ...c, sesiones, principal }
+}
+
+/**
  * Tus sesiones y las de cada compañero. «Yo» es el dueño del token del equipo (14.1). Se reusa
- * `companeros()` tal cual: sin `yo` devuelve a todos, y de ahí sale tu propia entrada.
+ * `companeros()` tal cual: sin `yo` devuelve a todos, y de ahí sale tu propia entrada. `config`: la
+ * tuya (la mascota y los nombres que elegiste en la PC), o null si tu PC todavía no la publicó.
  */
 export function leerPresencia(comentarios, yo, ahoraMs) {
-  const todos = companeros(comentarios, null, ahoraMs)
+  const todos = companeros(comentarios, null, ahoraMs).map(conMascota)
   const propio = yo ? yo.toLowerCase() : null
   const mio = propio ? todos.find(c => c.usuario.toLowerCase() === propio) : null
   return {
+    config: mio?.config ?? null,
     mias: mio ? mio.sesiones : [],
     companeros: todos.filter(c => c !== mio && c.usuario.toLowerCase() !== propio),
   }
@@ -85,6 +99,7 @@ export function filasSesiones(sesiones, ahoraMs) {
     const tiempo = s.inicio ? tiempoRelativo(s.inicio, ahoraMs) : null
     return {
       clave: s.sesion, sesion: s, animo, titulo, proyecto, sufijo, linea, color: colorEstado(animo), tiempo,
+      mascota: especieValida(s.mascota),
       espera: animo === 'teEspera',
       nombre: `${titulo}, ${linea}${tiempo ? `, lleva ${tiempo}` : ''}`,
     }
@@ -108,7 +123,7 @@ export function consultas(mias, ahoraMs) {
     const s = porSesion.get(q.sesion)
     const total = q.pregunta.items?.length ?? 1
     const hace = `hace ${tiempoRelativo(q.desde, ahoraMs)}`
-    const pj = quienPregunta(q, 'avi')
+    const pj = quienPregunta(q, especieValida(s.mascota))
     const proyecto = proyectoDe(s)
     const resto = s.tarea ? `#${s.tarea}` : s.rama
     return {
@@ -180,7 +195,7 @@ export function equipoSesion(s, ahoraMs) {
   return agentes.map(a => {
     const animo = animoSubagente(a, ahoraMs, conPregunta.has(a.id))
     const base = animo === 'durmiendo' ? a.estado : animo
-    const pj = personajeSubagente(a, 'avi', variantes)
+    const pj = personajeSubagente(a, especieValida(s.mascota), variantes)
     return {
       id: a.id, nombre: a.nombre, tarea: a.tarea, animo, personaje: pj, color: pj.color,
       estado: `${ESTADO_CORTO[base] ?? base} · ${tiempoSubagente(a, ahoraMs)}`,

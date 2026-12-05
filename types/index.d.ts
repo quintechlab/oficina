@@ -234,6 +234,17 @@ export type Pregunta = {
  * El comentario de una persona en el Issue "Presencia" (formato v2): una entrada por cada sesión
  * de Claude Code abierta, para que una sesión no pise lo que publica otra.
  */
+/**
+ * Lo que la persona eligió en la configuración del widget de escritorio (v0.17): la especie de su
+ * mascota (id en minúsculas; quien la dibuja la valida contra sus especies) y los dos nombres. Cada
+ * campo falta si no hay o no sirve. El celular la toma de acá: el escritorio es la fuente.
+ */
+export type ConfigAvis = {
+  mascota?: string
+  nombreMascota?: string
+  nombreUsuario?: string
+}
+
 export type ComentarioPresencia = {
   v: 2
   usuario: string
@@ -242,6 +253,8 @@ export type ComentarioPresencia = {
   ausente: boolean
   /** Última escritura del comentario (ISO). */
   actualizado: string
+  /** Desde la v0.17, la configuración del widget (`~/.claude/oficina/config.json`); falta si nunca hubo. */
+  config?: ConfigAvis
   sesiones: Presencia[]
 }
 

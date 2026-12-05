@@ -38,3 +38,8 @@ Detalle de implementación que el código no dice. Lo indexa `CLAUDE.md` (secci�
 - **Token personal:** el opcional de Configurar y Ajustes. Fine-grained, dueño la cuenta personal, solo `avis-privado`, Contenido: lectura (horas) + Issues: lectura y escritura (respuestas). Sin él, la tarjeta de esas sesiones dice que hace falta y lleva a Ajustes.
 
 - **Sin cubrir todavía:** service worker (decisión 15 de la dirección), un título de documento por vista, y Enter para guardar en la edición en el lugar de Ajustes (no hay `<form>`).
+## Entrega T17: el Avi de la PC (S9)
+
+- **Qué:** cada sesión se dibuja con la mascota que su dueño eligió en el widget de su PC: las tuyas con la tuya, las del compañero con la suya. Llega en `config` del comentario de presencia (mod v0.17, ver `mod-presencia.md`). `leerPresencia` devuelve `config` (la tuya, o null) y le pone `mascota` a cada sesión (`conMascota`, con `especieValida`: sin configuración o con una especie desconocida, el Avi). De ahí la toman `filasSesiones` (`f.mascota`), `consultas` (`quienPregunta`), `equipoSesion` (`personajeSubagente`), la fila, el detalle, los estados de Sesiones y Consultas (`ESTADOS.x(mascota)`, alt con `nombreClaude`) y el botón redondo (se redibuja si cambia la pose o la mascota). Mientras carga, todavía sin datos, va el Avi.
+- **Los nombres** (`nombreMascota`, `nombreUsuario`) llegan en `config` pero todavía no se muestran: dónde van es una decisión pendiente de Quintana.
+- **Demo:** `&mascota=nimbo` y `&mascotaCompanero=ascua`.

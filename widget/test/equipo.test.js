@@ -156,3 +156,22 @@ test('un comentario que dice ser de otra persona no cuenta: manda el autor del c
   // Sin distinguir mayúsculas, como el login de GitHub
   assert.equal(companeros([{ usuario: 'ncsolucionesdigitales', cuerpo: comentario('NCsolucionesdigitales') }], null, AHORA).length, 1)
 })
+
+test('conserva la configuración del widget (mod v0.17), limpia, y cada compañero la trae', () => {
+  const base = { v: 2, usuario: 'NCsolucionesdigitales', nombre: 'Campos', ausente: false, actualizado: hace(MIN), sesiones: [sesion({})] }
+  const c = extraerComentario(envolver({ ...base, config: { mascota: 'nimbo', nombreMascota: ' Pancho ', nombreUsuario: 'Nico', extra: 1 } }))
+  assert.deepEqual(c.config, { mascota: 'nimbo', nombreMascota: 'Pancho', nombreUsuario: 'Nico' })
+  // Igual que el mod: especie con forma de id, nombres de hasta 40 sin controles; si no queda nada, sin la clave
+  const sucia = extraerComentario(envolver({ ...base, config: { mascota: '<img src=x>', nombreMascota: 'a\nb', nombreUsuario: 'x'.repeat(41) } }))
+  assert.equal('config' in sucia, false)
+  assert.equal('config' in extraerComentario(envolver(base)), false)
+  assert.deepEqual(extraerComentario(envolver({ ...base, config: { mascota: 'avi', nombreUsuario: '' } })).config, { mascota: 'avi' })
+  // El compañero la trae; si un comentario viejo de la misma persona es más reciente y no la tiene, queda la otra
+  const lista = companeros([
+    { usuario: 'NCsolucionesdigitales', cuerpo: envolver({ ...base, config: { mascota: 'ascua' } }) },
+    { usuario: 'NCsolucionesdigitales', cuerpo: envolver({ ...base, actualizado: hace(0), sesiones: [sesion({ sesion: 's9', actualizado: hace(0) })] }) },
+  ], 'nicoequintana', AHORA)
+  assert.deepEqual(lista[0].config, { mascota: 'ascua' })
+  // Sin configuración, el compañero tampoco la trae
+  assert.equal(companeros([{ usuario: 'NCsolucionesdigitales', cuerpo: envolver(base) }], null, AHORA)[0].config, undefined)
+})

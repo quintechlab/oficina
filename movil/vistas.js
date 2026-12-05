@@ -1,17 +1,17 @@
 // El HTML de cada pantalla del celular (docs/diseno/avis-celular-ux.md 5 a 8), como texto. Puro: todo
 // texto que viene de una sesión pasa por `escapar`. Los Avis salen de avis.js, sin redibujar.
 
-import { avi, claudeDe, PERSONAJE_BASE } from '../widget/src/avis.js'
+import { avi, claudeDe, nombreClaude, PERSONAJE_BASE } from '../widget/src/avis.js'
 import { escapar, etiquetaOpcion, animoSesion } from '../widget/src/logica.js'
 import { ANIMO } from '../widget/src/tablero.js'
 import { proyectoDe, datosSesion, equipoSesion, procesosSesion, textoPreguntas, persona, filasSesiones } from './presencia.js'
 
-const CLAUDE = claudeDe('avi')
 /** Un id de HTML a partir de una clave de los datos (solo letras, números, - y _). */
 const idDe = (prefijo, clave) => `${prefijo}-${String(clave).replace(/[^A-Za-z0-9_-]/g, '_')}`
 /** Un Avi solo, con nombre (EA 5.6): «Claude, durmiendo» o «Avis». */
 const aviSolo = (pj, animo, tamano, nombre) => avi(pj, animo, tamano, { alt: nombre })
-const claudeSolo = (animo, tamano) => aviSolo(CLAUDE, animo, tamano, `Claude, ${ANIMO[animo] ?? animo}`)
+/** Tu Claude con la mascota que elegiste en la PC (S9; sin elección, el Avi), y su nombre como en la PC. */
+const claudeSolo = (animo, tamano, mascota) => aviSolo(claudeDe(mascota), animo, tamano, `${nombreClaude(mascota)}, ${ANIMO[animo] ?? animo}`)
 const linea = (texto, color) => `<span class="linea" style="--c:${color}"><i class="pt" aria-hidden="true"></i><span class="linea-t">${escapar(texto)}</span></span>`
 
 /** La cabecera de una pestaña (5): título grande, el botón Ajustes en Sesiones y la línea de estado. */
@@ -25,7 +25,7 @@ export function cabecera(titulo, { ajustes = false } = {}) {
 export function filaSesion(f, { pestana, indice = 0 }) {
   const tiempo = f.tiempo ? `<span class="mono">${escapar(f.tiempo)}</span>` : ''
   return `<a class="ses${f.espera ? ' espera' : ''}" href="#/${pestana}/${encodeURIComponent(f.clave)}" aria-label="${escapar(f.nombre)}" data-sesion="${escapar(f.clave)}">`
-    + avi(CLAUDE, f.animo, 54, { indice })
+    + avi(claudeDe(f.mascota), f.animo, 54, { indice })
     + `<span class="ses-t"><b><span class="ses-p">${escapar(f.proyecto)}</span>${f.sufijo ? `<span class="ses-s">${escapar(f.sufijo)}</span>` : ""}</b>${linea(f.linea, f.color)}</span>`
     + `<span class="der">${tiempo}<i class="chev" aria-hidden="true"></i></span></a>`
 }
@@ -132,7 +132,7 @@ export function detalleSesion(s, { propia, pestana, ahoraMs }) {
   const tag = s.tarea ? `<span class="tag">#${escapar(s.tarea)}</span>` : '<span class="tag sin">sin tarea</span>'
   let html = `<a class="atras rv" href="#/${pestana}" data-volver>${volver}</a>`
     + '<p class="cerrada mono" role="status" hidden></p>'
-    + `<div class="det-hero rv">${avi(CLAUDE, animo, 92)}<div class="det-t">${tag}<h1 tabindex="-1">${escapar(proyectoDe(s))}</h1>${linea(fila.linea, fila.color)}</div></div>`
+    + `<div class="det-hero rv">${avi(claudeDe(s.mascota), animo, 92)}<div class="det-t">${tag}<h1 tabindex="-1">${escapar(proyectoDe(s))}</h1>${linea(fila.linea, fila.color)}</div></div>`
   const datos = datosSesion(s, ahoraMs)
   if (datos.length) html += grupo('Sesión', datos.map(d => `<li><span class="k">${escapar(d.clave)}</span><span class="v mono">${escapar(d.valor)}</span></li>`).join(''))
   const n = (s.preguntas ?? []).reduce((t, p) => t + (p.items?.length ?? 0), 0)
@@ -177,14 +177,14 @@ export function estado({ figura, principal, secundario = '', boton = null, extra
     + `${secundario ? `<p class="estado-s">${escapar(secundario)}</p>` : ''}${b}${extra}</div>`
 }
 
-/** Los estados de las pestañas de presencia (8.1 a 8.4 y 7.3). */
+/** Los estados de las pestañas de presencia (8.1 a 8.4 y 7.3). `mascota`: la tuya, si tu PC ya la publicó. */
 export const ESTADOS = {
-  cargando: () => estado({ figura: claudeSolo('esperando', 96), principal: '', secundario: 'Buscando sesiones…', extra: '<p class="tarda mono" hidden>GitHub tarda en contestar.</p>' }),
-  vacioSesiones: () => estado({ figura: claudeSolo('durmiendo', 120), principal: 'No hay sesiones de Claude Code abiertas.', secundario: 'Cuando abras una en la PC, aparece acá.' }),
+  cargando: mascota => estado({ figura: claudeSolo('esperando', 96, mascota), principal: '', secundario: 'Buscando sesiones…', extra: '<p class="tarda mono" hidden>GitHub tarda en contestar.</p>' }),
+  vacioSesiones: mascota => estado({ figura: claudeSolo('durmiendo', 120, mascota), principal: 'No hay sesiones de Claude Code abiertas.', secundario: 'Cuando abras una en la PC, aparece acá.' }),
   vacioEquipo: () => estado({ figura: aviSolo(PERSONAJE_BASE, 'esperando', 96, 'Avis'), principal: 'Todavía no hay nadie más en la presencia.', secundario: 'Cuando un compañero abra una sesión, aparece acá.' }),
-  vacioConsultas: () => estado({ figura: claudeSolo('esperando', 96), principal: 'Nada pendiente.', secundario: 'Cuando Claude te pregunte algo, aparece acá y en el botón.' }),
-  sinDatos: () => estado({ figura: claudeSolo('fallo', 96), principal: 'No se pudo leer la presencia.', secundario: 'Revisá la conexión.', boton: { texto: 'Probar de nuevo', accion: 'reintentar', clase: 'btn-sec' } }),
-  tokenEquipo: () => estado({ figura: claudeSolo('fallo', 96), principal: 'El token del equipo venció o ya no es válido.', secundario: 'Creá uno nuevo en GitHub y pegalo acá.', boton: { texto: 'Cambiar el token', accion: 'cambiar-equipo' } }),
+  vacioConsultas: mascota => estado({ figura: claudeSolo('esperando', 96, mascota), principal: 'Nada pendiente.', secundario: 'Cuando Claude te pregunte algo, aparece acá y en el botón.' }),
+  sinDatos: mascota => estado({ figura: claudeSolo('fallo', 96, mascota), principal: 'No se pudo leer la presencia.', secundario: 'Revisá la conexión.', boton: { texto: 'Probar de nuevo', accion: 'reintentar', clase: 'btn-sec' } }),
+  tokenEquipo: mascota => estado({ figura: claudeSolo('fallo', 96, mascota), principal: 'El token del equipo venció o ya no es válido.', secundario: 'Creá uno nuevo en GitHub y pegalo acá.', boton: { texto: 'Cambiar el token', accion: 'cambiar-equipo' } }),
 }
 
 /** La tarjeta de error arriba de la lista, con datos anteriores (8.4). */

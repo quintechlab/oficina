@@ -21,6 +21,8 @@
 //   &responde=401|403|404|sinred   enviar una respuesta da ese error; =nunca: se envía pero la PC no la toma
 //                       (con &sintomar=8000, «Tu PC todavía no la tomó» a los 8 s en vez de 90). Si no, la
 //                       pregunta sale de la presencia unos 4 s después de enviarla. Nunca sale a la red.
+//   &mascota=nimbo      tu PC publicó esa mascota (S9, `config` del comentario); &mascotaCompanero=ascua, la
+//                       del compañero. Sin ellas, sin configuración: el Avi de siempre
 //   &cada=4000          lee cada 4 s en vez de 30 (para no esperar en Playwright)
 // Desde la consola: window.__avis.leer() fuerza una lectura.
 
@@ -81,13 +83,13 @@ function delCompanero(variante) {
 }
 
 /** El cuerpo de la API de comentarios para la lectura número `lectura`. */
-function comentarios(variante, lectura, tomada) {
-  const uno = (u, sesiones) => ({
+function comentarios(variante, lectura, tomada, mascotas = {}) {
+  const uno = (u, sesiones, mascota) => ({
     user: { login: u.login },
-    body: cuerpo({ v: 2, usuario: u.login, nombre: u.nombre, ausente: false, actualizado: hace(0), sesiones: sesiones.map(s => ({ ...s, usuario: u.login, nombre: u.nombre })) }),
+    body: cuerpo({ v: 2, usuario: u.login, nombre: u.nombre, ausente: false, actualizado: hace(0), ...(mascota ? { config: { mascota } } : {}), sesiones: sesiones.map(s => ({ ...s, usuario: u.login, nombre: u.nombre })) }),
   })
-  const lista = [uno(YO, mias(variante, lectura, tomada))]
-  if (variante !== 'solo') lista.push(uno(COMPANERO, delCompanero(variante)))
+  const lista = [uno(YO, mias(variante, lectura, tomada), mascotas.mia)]
+  if (variante !== 'solo') lista.push(uno(COMPANERO, delCompanero(variante), mascotas.companero))
   return lista
 }
 
@@ -112,6 +114,7 @@ function probar(token) {
 export function crearDemo(params) {
   const variante = params.get('demo') || 'normal'
   const responde = params.get('responde')
+  const mascotas = { mia: params.get('mascota'), companero: params.get('mascotaCompanero') }
   let lectura = 0
   // Las respuestas enviadas: id de la pregunta → cuándo la «toma la PC» (sale de la presencia)
   const tomadas = new Map()
@@ -142,7 +145,7 @@ export function crearDemo(params) {
       const version = variante === 'llega' && lectura > 1 ? 2 : 1
       const nueva = `W/"demo-${variante}-${version}-${[...tomadas.keys()].filter(tomada).length}"`
       if (etag === nueva) return respuesta(304, null, { etag: nueva })
-      return respuesta(200, comentarios(variante, lectura, tomada), { etag: nueva })
+      return respuesta(200, comentarios(variante, lectura, tomada, mascotas), { etag: nueva })
     },
     /** El buzón falso (S8): nunca sale a la red; anota la pregunta y la «toma la PC» a los 4 s. */
     async responder(token, login, cuerpo) {

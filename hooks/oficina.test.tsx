@@ -12,6 +12,7 @@ import {
   archivosDesdeStatus,
   archivosEnComun,
   choques,
+  configAvis,
   ciDesdeRollup,
   diferencias,
   elegirPrincipal,
@@ -180,6 +181,40 @@ test('el comentario sobrevive ida y vuelta, y el formato v1 se lee como una sola
   // La primera publicación con el formato nuevo descarta la entrada heredada
   const crm = presencia({ sesion: 'crm' })
   expect(ponerSesion(leido, crm, ahora).sesiones.map(s => s.sesion)).toEqual(['crm'])
+})
+
+test('la configuración del widget (mascota y nombres) viaja arriba del comentario y no se pierde', async () => {
+  const ahora = Date.parse(AHORA)
+  const config = { mascota: 'nimbo', nombreMascota: 'Pancho', nombreUsuario: 'Nico' }
+  const c = ponerSesion(null, presencia({}), ahora, { config })
+  expect(c.config).toEqual(config)
+  expect(extraerComentario(envolverComentario(c))).toEqual(c)
+  // Una sesión sin el archivo del widget (otra PC) conserva la que ya estaba en el comentario
+  expect(ponerSesion(c, presencia({ sesion: 'otra' }), ahora).config).toEqual(config)
+  // La nueva pisa a la vieja
+  expect(ponerSesion(c, presencia({}), ahora, { config: { mascota: 'ascua' } }).config).toEqual({ mascota: 'ascua' })
+  // Sin configuración en ningún lado, el comentario no lleva la clave (igual que antes de la v0.17)
+  expect('config' in ponerSesion(null, presencia({}), ahora)).toBe(false)
+  // Al unir dos comentarios de la misma persona, si el más reciente no la trae queda la del otro
+  const viejo = { ...c, actualizado: '2026-11-12T16:00:00.000Z' }
+  const nuevo = { ...ponerSesion(null, presencia({ sesion: 'b' }), ahora), actualizado: '2026-11-12T17:30:00.000Z' }
+  expect(unirComentarios(viejo, nuevo).config).toEqual(config)
+})
+
+test('la configuración se limpia: especie con forma de id, nombres de hasta 40 sin controles', async () => {
+  expect(configAvis({ v: 1, mascota: 'nimbo', nombreMascota: ' Pancho ', nombreUsuario: 'Nico' })).toEqual({ mascota: 'nimbo', nombreMascota: 'Pancho', nombreUsuario: 'Nico' })
+  // Un nombre vacío es "el de siempre": no viaja
+  expect(configAvis({ mascota: 'avi', nombreMascota: '', nombreUsuario: '  ' })).toEqual({ mascota: 'avi' })
+  expect(configAvis({ mascota: '<img src=x>', nombreMascota: 'a\nb', nombreUsuario: 'x'.repeat(41) })).toBe(null)
+  expect(configAvis({ mascota: 7, nombreUsuario: 'Ana' })).toEqual({ nombreUsuario: 'Ana' })
+  expect(configAvis(null)).toBe(null)
+  expect(configAvis([1])).toBe(null)
+  expect(configAvis('nimbo')).toBe(null)
+  // Lo que llega de GitHub pasa por la misma limpieza
+  const cuerpo = (d: Record<string, unknown>) => '<!-- oficina:presencia -->\n```json\n' + JSON.stringify(d) + '\n```'
+  const base = { v: 2, usuario: 'nicoequintana', nombre: 'Quintana', ausente: false, actualizado: AHORA, sesiones: [] }
+  expect(extraerComentario(cuerpo({ ...base, config: { mascota: '<img src=x>' } }))).toEqual(base)
+  expect(extraerComentario(cuerpo({ ...base, config: { mascota: 'lumen', extra: 1 } }))?.config).toEqual({ mascota: 'lumen' })
 })
 
 test('cada sesión escribe su entrada sin pisar las otras', async () => {
@@ -1959,6 +1994,29 @@ test('con Remote Control activo, la entrada publicada lleva su id para abrir la 
   await s.reloj.advance(15000)
   const propia = extraerComentario(s.comentarios.at(-1) ?? '')?.sesiones.find(x => x.sesion === SESION)
   expect(propia?.remoto).toBe('session_01PMQw9C6YEs8E7o9FR8S287')
+})
+
+test('la sesión publica la mascota y los nombres que dejó el widget en config.json', async ($, on) => {
+  const ruta = 'C:/Users/prueba/.claude/oficina/config.json'
+  const s = await abrirSesion($, on, { conGh: true, previos: { [ruta]: JSON.stringify({ v: 1, mascota: 'ascua', nombreMascota: 'Pancho', nombreUsuario: 'Nico' }) } })
+  await s.reloj.advance(15000)
+  expect(extraerComentario(s.comentarios.at(-1) ?? '')?.config).toEqual({ mascota: 'ascua', nombreMascota: 'Pancho', nombreUsuario: 'Nico' })
+  // Cambiarla en el widget llega con la próxima publicación, aunque la sesión no haya cambiado
+  s.archivos.set(ruta, JSON.stringify({ v: 1, mascota: 'lumen', nombreMascota: '', nombreUsuario: 'Nico' }))
+  await s.reloj.advance(5 * 60000)
+  expect(extraerComentario(s.comentarios.at(-1) ?? '')?.config).toEqual({ mascota: 'lumen', nombreUsuario: 'Nico' })
+})
+
+test('sin config.json del widget el comentario no lleva configuración', async ($, on) => {
+  const sin = await abrirSesion($, on, { conGh: true })
+  await sin.reloj.advance(15000)
+  expect(extraerComentario(sin.comentarios.at(-1) ?? '')?.config).toBe(undefined)
+})
+
+test('con un config.json roto el comentario no lleva configuración', async ($, on) => {
+  const roto = await abrirSesion($, on, { conGh: true, previos: { 'C:/Users/prueba/.claude/oficina/config.json': '{ esto no es json' } })
+  await roto.reloj.advance(15000)
+  expect(extraerComentario(roto.comentarios.at(-1) ?? '')?.config).toBe(undefined)
 })
 
 test('sin registro de Claude Code la entrada no se marca registrada', async ($, on) => {

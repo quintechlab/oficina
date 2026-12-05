@@ -4,6 +4,7 @@ mod atomico;
 mod chat;
 mod chat_local;
 mod claves;
+mod config_avis;
 mod diagnostico;
 mod engram;
 mod equipo;
@@ -461,6 +462,15 @@ fn colocar_al_arrancar(app: &AppHandle, v: &WebviewWindow) -> Result<(), String>
     let m = monitor.ok_or("sin monitor")?;
     let (x, y, w, h) = area_fisica(&m);
     colocar_fisico(v, x, y, w as i32, h as i32)
+}
+
+/// Deja la copia de la mascota y los nombres en `~/.claude/oficina/config.json` (config_avis.rs). Si
+/// falla, solo lo anota: el celular sigue con lo último que se publicó.
+fn exportar_config(preferencias: &std::path::Path) {
+    let Some(destino) = config_avis::ruta_config() else { return };
+    if let Err(e) = config_avis::exportar(preferencias, &destino) {
+        registrar(format!("config del celular: {e}"));
+    }
 }
 
 fn ruta_preferencias(app: &AppHandle) -> Option<std::path::PathBuf> {
@@ -1433,6 +1443,10 @@ fn guardar_ajuste(app: AppHandle, estado: State<'_, Estado>, clave: String, valo
     // Un error vuelve a la ventana, que lo anota en widget.log y muestra "No se pudo guardar"
     let ruta = ruta_preferencias(&app).ok_or("no se conoce la carpeta de configuración")?;
     preferencias::guardar_ajuste(&ruta, &clave, &valor)?;
+    // La mascota y los nombres viajan al celular por la presencia (S9): el mod lee esta copia al publicar
+    if config_avis::AJUSTES_EXPORTADOS.contains(&clave.as_str()) {
+        exportar_config(&ruta);
+    }
     match (clave.as_str(), valor.as_bool()) {
         ("arriba", Some(v)) => {
             estado.arriba.store(v, Ordering::Relaxed);
@@ -2101,6 +2115,10 @@ pub fn run() {
             let interruptores = ruta_preferencias(&handle).map(|r| preferencias::leer_interruptores(&r)).unwrap_or_default();
             handle.state::<Estado>().arriba.store(interruptores.arriba, Ordering::Relaxed);
             crear_bandeja(&handle, interruptores.pausa)?;
+            // La copia de la mascota y los nombres para el mod (S9): al arrancar, por si cambió con la app cerrada
+            if let Some(r) = ruta_preferencias(&handle) {
+                exportar_config(&r);
+            }
             if let Some(v) = ventana(&handle) {
                 // Ventana única (9.7): el área de trabajo del monitor de la última vez, antes de
                 // mostrarla (arranca escondida). Adentro, la ventana pone la muesca o el tablero

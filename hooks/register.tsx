@@ -7,7 +7,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { ComentarioPresencia, Conversa, Info, Miembro, OrdenWidget, Pr, Pregunta, Presencia, Proceso, ResultadoOrden, Subagente, Tarea, Tramo } from '../types'
+import type { ComentarioPresencia, ConfigAvis, Conversa, Info, Miembro, OrdenWidget, Pr, Pregunta, Presencia, Proceso, ResultadoOrden, Subagente, Tarea, Tramo } from '../types'
 import type { Llamada, PedidoPermiso } from './logica'
 import {
   archivoHoras,
@@ -62,6 +62,7 @@ import {
   archivosDesdeStatus,
   elegirPrincipal,
   envolverComentario,
+  configDesdeArchivo,
   extraerComentario,
   ponerSesion,
   podarFantasmas,
@@ -376,8 +377,10 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
   // Un cambio de rama (o de repo) parte el tramo abierto; también los procesos olvidados a las 2 h
   donde = { repo: local.repo, rama: local.rama }
   medirHoras($)
+  // La mascota y los nombres que eligió en el widget (v0.17): viajan arriba del comentario para el celular
+  const configWidget = await leerConfigWidget($)
   // Sin cambios de fondo desde la última vez: no gastar llamadas (el latido igual publica cada 5 min)
-  const huella = JSON.stringify({ ...p, actualizado: '', ausente })
+  const huella = JSON.stringify({ ...p, actualizado: '', ausente, configWidget })
   if (!forzar && huella === ultimaPublicacion) return
   const mio = await miComentario($, quien.login)
   // Antes de poner la propia, saca las de esta máquina que Claude Code ya no tiene abiertas (v0.14).
@@ -387,7 +390,7 @@ async function publicar($: EngineInterface, forzar = false, ausente?: boolean): 
   // Con Remote Control activo, su id viaja para que el celular abra esta sesión (v0.15); si se activa
   // sin otro cambio, llega con el latido de 5 min
   const publicada: Presencia = { ...p, ...(abiertas ? { registrada: true } : {}), ...(remoto ? { remoto } : {}) }
-  await escribirComentario($, mio, ponerSesion(podado, publicada, ahoraMs, { ausente }))
+  await escribirComentario($, mio, ponerSesion(podado, publicada, ahoraMs, { ausente, config: configWidget }))
   ultimaPublicacion = huella
 }
 
@@ -423,6 +426,20 @@ async function abiertasEnClaude($: EngineInterface, propia: string): Promise<{ a
   const archivos = entradas.filter(e => e.kind === 'file' && /^\d+\.json$/.test(e.name))
   const textos = await Promise.all(archivos.map(e => $.fs.read(`${carpeta}/${e.name}`).then(t => String(t)).catch(() => null)))
   return { abiertas: sesionesAbiertas(textos, propia), remoto: puenteRemoto(textos, propia) }
+}
+
+/**
+ * La configuración que el widget de escritorio deja en `~/.claude/oficina/config.json` (v0.17): la
+ * mascota y los nombres. Null sin widget, sin archivo o con uno roto: entonces el comentario conserva
+ * la que ya tenía (la publicó otra PC).
+ */
+async function leerConfigWidget($: EngineInterface): Promise<ConfigAvis | null> {
+  const casa = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
+  if (!casa) return null
+  const ruta = `${casa.replace(/\\/g, '/')}/.claude/oficina/config.json`
+  // Sin widget no hay archivo: se pregunta antes, así el motor no anota una lectura fallida cada vez
+  if (!(await $.fs.exists(ruta).catch(() => false))) return null
+  return configDesdeArchivo(await $.fs.read(ruta).then(t => String(t)).catch(() => null))
 }
 
 /** Carpeta donde cada sesión deja su estado en vivo para el widget de escritorio. */

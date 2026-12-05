@@ -1,6 +1,6 @@
 // Funciones puras del mod "oficina": sin acceso al motor, fáciles de probar.
 
-import type { ArchivoHoras, Ci, ComentarioPresencia, Conversa, Paso, ItemPregunta, Miembro, OrdenConsumida, OrdenWidget, Pregunta, Presencia, Proceso, RespuestaWidget, ResultadoOrden, Subagente, Tarea, Trabajado, Tramo } from '../types'
+import type { ArchivoHoras, Ci, ComentarioPresencia, ConfigAvis, Conversa, Paso, ItemPregunta, Miembro, OrdenConsumida, OrdenWidget, Pregunta, Presencia, Proceso, RespuestaWidget, ResultadoOrden, Subagente, Tarea, Trabajado, Tramo } from '../types'
 
 /** Horas máximas por talle, según el acuerdo (S: hasta medio día; M: hasta 2 días). */
 export const HORAS_POR_TALLE: Record<'S' | 'M', number> = { S: 4, M: 16 }
@@ -157,6 +157,44 @@ function jsonConMarca(cuerpo: string | null | undefined, marca: string): Record<
   }
 }
 
+/** Un id de especie (`avi`, `nimbo`…): el mod no conoce la lista, la valida quien la dibuja. */
+const FORMA_ESPECIE = /^[a-z]{1,20}$/
+/** Los caracteres de control (los de `char::is_control` de Rust, como `nombre_valido` del widget). */
+const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/
+
+/** Un nombre de la configuración: hasta 40 caracteres sin los espacios de los bordes, sin controles; vacío no cuenta. */
+function nombreConfig(v: unknown): string | null {
+  if (typeof v !== 'string' || CONTROLES.test(v)) return null
+  const n = v.trim()
+  return n && [...n].length <= 40 ? n : null
+}
+
+/**
+ * La configuración del widget (v0.17) limpia: la de `config.json` o la que llega de GitHub. Se queda
+ * solo con lo que sirve; null si no queda nada.
+ */
+export function configAvis(v: unknown): ConfigAvis | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const d = v as Record<string, unknown>
+  const c: ConfigAvis = {}
+  if (typeof d.mascota === 'string' && FORMA_ESPECIE.test(d.mascota)) c.mascota = d.mascota
+  const nombreMascota = nombreConfig(d.nombreMascota)
+  if (nombreMascota) c.nombreMascota = nombreMascota
+  const nombreUsuario = nombreConfig(d.nombreUsuario)
+  if (nombreUsuario) c.nombreUsuario = nombreUsuario
+  return Object.keys(c).length ? c : null
+}
+
+/** `config.json` del widget (v0.17); null si no hay, está roto o no trae nada que sirva. */
+export function configDesdeArchivo(texto: string | null): ConfigAvis | null {
+  if (!texto) return null
+  try {
+    return configAvis(JSON.parse(texto))
+  } catch {
+    return null
+  }
+}
+
 export function envolverComentario(c: ComentarioPresencia): string {
   return `${MARCA}\n\`\`\`json\n${JSON.stringify(c, null, 2)}\n\`\`\``
 }
@@ -183,12 +221,14 @@ export function extraerComentario(cuerpo: string | null | undefined): Comentario
       .map((s, i) => normalizar(s ?? {}, `s${i}`))
       .filter((s): s is Presencia => s !== null)
     const masReciente = sesiones.map(s => s.actualizado).sort().at(-1)
+    const config = configAvis(d.config)
     return {
       v: 2,
       usuario: d.usuario,
       nombre: typeof d.nombre === 'string' && d.nombre ? d.nombre : d.usuario,
       ausente: d.ausente === true,
       actualizado: typeof d.actualizado === 'string' ? d.actualizado : (masReciente ?? new Date(0).toISOString()),
+      ...(config ? { config } : {}),
       sesiones,
     }
   }
@@ -208,16 +248,19 @@ export function ponerSesion(
   c: ComentarioPresencia | null,
   p: Presencia,
   ahoraMs: number,
-  opciones: { ausente?: boolean } = {},
+  opciones: { ausente?: boolean; config?: ConfigAvis | null } = {},
 ): ComentarioPresencia {
   const limite = ahoraMs - HORAS_SESION_VIEJA * 3600000
   const otras = (c?.sesiones ?? []).filter(s => s.sesion !== p.sesion && s.sesion !== 'v1' && Date.parse(s.actualizado) >= limite)
+  // La configuración del widget de esta PC; sin ella (otra PC, sin widget), la que ya tenía el comentario
+  const config = opciones.config ?? c?.config
   return {
     v: 2,
     usuario: p.usuario,
     nombre: p.nombre,
     ausente: opciones.ausente ?? c?.ausente ?? false,
     actualizado: p.actualizado,
+    ...(config ? { config } : {}),
     sesiones: [...otras, p].map(sinLoLocal),
   }
 }
@@ -256,7 +299,9 @@ export function unirComentarios(a: ComentarioPresencia | undefined, b: Comentari
     const previa = porSesion.get(s.sesion)
     if (!previa || Date.parse(s.actualizado) > Date.parse(previa.actualizado)) porSesion.set(s.sesion, s)
   }
-  return { ...reciente, sesiones: [...porSesion.values()] }
+  // La configuración del más reciente; si no la trae (lo escribió un mod anterior a la v0.17), la del otro
+  const config = reciente.config ?? (reciente === a ? b : a).config
+  return { ...reciente, ...(config ? { config } : {}), sesiones: [...porSesion.values()] }
 }
 
 /**
